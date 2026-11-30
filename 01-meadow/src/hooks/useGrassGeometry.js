@@ -59,9 +59,9 @@ function paletteAt(u, v, tone, rand) {
   // instead of distributing unrelated pixels across the field.
   const region = fieldNoise(u * 2.4 + 11.7, v * 2.1 - 4.2) + tone * 0.24
   let color
-  if (region > 0.68 && rand() > 0.88) color = [0.15, 0.09, 0.035] // muted rust
-  else if (region > 0.56) color = [0.17, 0.28, 0.04] // dry straw
-  else if (region > -0.04) color = [0.10, 0.26, 0.04] // olive
+  if (region > 0.77 && rand() > 0.96) color = [0.13, 0.08, 0.032] // rare dry rust
+  else if (region > 0.57) color = [0.14, 0.29, 0.045] // sunlit olive
+  else if (region > -0.04) color = [0.09, 0.25, 0.04] // olive
   else color = [0.04, 0.16, 0.025] // forest green
   const variation = 0.88 + rand() * 0.16
   return color.map(channel => channel * variation)
@@ -89,10 +89,10 @@ export function useGrassGeometry(rect, count, layer = 'fine') {
       if (layer === 'fine') {
         writeBlade(target, placed++, x, y, angle + (rand() - 0.5) * 1.9,
           (0.027 + rand() * 0.065) * scale, 0.0022 + rand() * 0.0029,
-          clusterTone, 0.64 + rand() * 0.26, 0.72 + rand() * 0.28, (rand() - 0.5) * 0.22, rand)
+          clusterTone, 0.74 + rand() * 0.20, 0.72 + rand() * 0.28, (rand() - 0.5) * 0.22, rand)
       } else if (layer === 'tuft') {
-        writeBlade(target, placed++, x, y, angle + (rand() - 0.5) * 1.15,
-          (0.072 + rand() * 0.13) * scale, 0.007 + rand() * 0.010,
+        writeBlade(target, placed++, x, y, angle + (rand() - 0.5) * 0.28,
+          (0.055 + rand() * 0.095) * scale, 0.009 + rand() * 0.010,
           Math.min(1, clusterTone * 0.72 + rand() * 0.28), 0.68 + rand() * 0.22,
           0.78 + rand() * 0.25, (rand() - 0.5) * 0.42, rand)
       } else {
@@ -115,13 +115,16 @@ export function useGrassGeometry(rect, count, layer = 'fine') {
         const u = 0.035 + rand() * 0.93
         const v = 0.035 + rand() * 0.93
         const flow = rand() * Math.PI * 2
-        const siblings = layer === 'tuft' ? 4 + Math.floor(rand() * 7) : 3 + Math.floor(rand() * 5)
-        const radius = layer === 'tuft' ? 0.010 + rand() * 0.030 : 0.008 + rand() * 0.020
+        const siblings = layer === 'tuft' ? 5 + Math.floor(rand() * 5) : 3 + Math.floor(rand() * 5)
+        const radius = layer === 'tuft' ? 0.006 + rand() * 0.017 : 0.008 + rand() * 0.020
         const tone = rand()
         for (let s = 0; s < siblings && placed < count; s++) {
           const a = rand() * Math.PI * 2
           const d = radius * Math.sqrt(rand())
-          emit(u + Math.cos(a) * d, v + Math.sin(a) * d, flow, 0.80 + rand() * 0.38, tone)
+          const leafAngle = layer === 'tuft'
+            ? flow + (s / siblings) * Math.PI * 2 + (rand() - 0.5) * 0.42
+            : flow
+          emit(u + Math.cos(a) * d, v + Math.sin(a) * d, leafAngle, 0.80 + rand() * 0.38, tone)
         }
       }
     }

@@ -8,7 +8,8 @@ uniform float uShadow;
 
 void main() {
   float along = vLocalUv.x;
-  float width = 1.0 - along * mix(0.80, 0.97, clamp(uLayer, 0.0, 1.0));
+  float lance = pow(max(0.0, 1.0 - along), mix(0.74, 0.92, clamp(uLayer, 0.0, 1.0)));
+  float width = lance * mix(0.62, 1.0, smoothstep(0.0, 0.18, along));
   if (abs(vLocalUv.y) > width) discard;
   float edge = smoothstep(width, max(0.0, width - 0.12), abs(vLocalUv.y));
   float alpha = vAlpha * edge;

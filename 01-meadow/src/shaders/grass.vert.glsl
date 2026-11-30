@@ -39,7 +39,9 @@ void main() {
   float flex = smoothstep(0.10, 0.98, along);
   flex *= flex * (0.83 + 0.17 * sin(aDir.w * 6.283 + uTime * 1.8));
   float height = aVar.x * (1.0 - cut * 0.58);
-  float width = aVar.y * (1.0 - along * mix(0.80, 0.97, clamp(uLayer, 0.0, 1.0)));
+  float lance = pow(max(0.0, 1.0 - along), mix(0.74, 0.92, clamp(uLayer, 0.0, 1.0)));
+  float rootFlare = mix(0.62, 1.0, smoothstep(0.0, 0.18, along));
+  float width = aVar.y * lance * rootFlare;
   vec2 axis = aDir.xy;
   vec2 side = vec2(-axis.y, axis.x);
   float ribbonCurve = aVar2.y * sin(along * 3.14159) * (0.25 + 0.75 * along) * height;

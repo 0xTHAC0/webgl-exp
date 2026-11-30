@@ -24,7 +24,7 @@ function computeRect(w, h) {
 }
 
 const IS_MOBILE = window.innerWidth < 760 || ('ontouchstart' in window)
-const FINE_GRASS_COUNT = IS_MOBILE ? 15000 : 52000
+const FINE_GRASS_COUNT = IS_MOBILE ? 18000 : 60000
 const TUFT_COUNT = IS_MOBILE ? 4000 : 14000
 const CLOVER_COUNT = IS_MOBILE ? 750 : 2500
 // Flowers are an accent over the two grass layers, never a confetti field.
