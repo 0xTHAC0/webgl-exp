@@ -40,6 +40,8 @@ function createGrassMaterial(rectVec4, layer, shadow = false) {
       uLight: { value: new THREE.Vector2(-0.5, 0.86) },
       uTint: { value: new THREE.Vector4(1, 1, 1, 1) }, uNight: { value: 0 },
       uLayer: { value: layer }, uShadow: { value: shadow ? 1 : 0 },
+      uBladeFullness: { value: 0.70 }, uTipTaper: { value: 0.73 },
+      uBladeWidth: { value: 0.88 }, uBladeCurl: { value: 0.38 }, uBladeBrightness: { value: 0.92 },
     },
     side: THREE.DoubleSide,
     transparent: true,
@@ -47,7 +49,7 @@ function createGrassMaterial(rectVec4, layer, shadow = false) {
   })
 }
 
-export function Meadow({ phaseIndex, locked, scytheOn, soundOn }) {
+export function Meadow({ phaseIndex, locked, scytheOn, soundOn, bladeSettings }) {
   const { gl, size, setDpr } = useThree()
 
   const rect = useMemo(() => computeRect(size.width, size.height), [size.width, size.height])
@@ -292,6 +294,11 @@ export function Meadow({ phaseIndex, locked, scytheOn, soundOn }) {
       material.uniforms.uTint.value.set(ph.tint[0], ph.tint[1], ph.tint[2], 1)
       material.uniforms.uNight.value = ph.night
       material.uniforms.uLight.value.set(Math.cos(lightAngle), Math.sin(lightAngle))
+      material.uniforms.uBladeFullness.value = bladeSettings.fullness
+      material.uniforms.uTipTaper.value = bladeSettings.tipTaper
+      material.uniforms.uBladeWidth.value = bladeSettings.width
+      material.uniforms.uBladeCurl.value = bladeSettings.curl
+      material.uniforms.uBladeBrightness.value = bladeSettings.brightness
     }
 
     // Update flower uniforms

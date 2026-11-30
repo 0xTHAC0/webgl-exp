@@ -6,11 +6,20 @@ import { Controls } from './components/Controls'
 import { CanvasErrorBoundary } from './components/ErrorBoundary'
 import { useAmbientAudio } from './hooks/useAmbientAudio'
 
+const DEFAULT_BLADE_SETTINGS = {
+  fullness: 0.70,
+  tipTaper: 0.73,
+  width: 0.88,
+  curl: 0.38,
+  brightness: 0.92,
+}
+
 export default function App() {
   const [phaseIndex, setPhaseIndex] = useState(1) // midday default
   const [lockedPhase, setLockedPhase] = useState(null)
   const [scytheOn, setScytheOn] = useState(false)
   const [soundOn, setSoundOn] = useState(false)
+  const [bladeSettings, setBladeSettings] = useState(DEFAULT_BLADE_SETTINGS)
   useAmbientAudio(soundOn)
 
   const lastTap = useCallback((() => {
@@ -58,6 +67,7 @@ export default function App() {
               locked={lockedPhase !== null}
               scytheOn={scytheOn}
               soundOn={soundOn}
+              bladeSettings={bladeSettings}
             />
           </Canvas>
         </CanvasErrorBoundary>
@@ -72,6 +82,9 @@ export default function App() {
         onScythe={() => setScytheOn(v => !v)}
         soundOn={soundOn}
         onSound={() => setSoundOn(v => !v)}
+        bladeSettings={bladeSettings}
+        onBladeSettings={setBladeSettings}
+        onResetBlades={() => setBladeSettings(DEFAULT_BLADE_SETTINGS)}
       />
 
     </div>

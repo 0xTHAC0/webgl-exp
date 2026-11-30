@@ -63,10 +63,10 @@ function paletteAt(u, v, tone, variation) {
   // instead of distributing unrelated pixels across the field.
   const region = fieldNoise(u * 2.4 + 11.7, v * 2.1 - 4.2) + tone * 0.24
   let color
-  if (region > 0.77 && variation > 0.985) color = [0.13, 0.08, 0.032] // rare dry rust
-  else if (region > 0.57) color = [0.14, 0.29, 0.045] // sunlit olive
-  else if (region > -0.04) color = [0.09, 0.25, 0.04] // olive
-  else color = [0.04, 0.16, 0.025] // forest green
+  if (region > 0.77 && variation > 0.985) color = [0.18, 0.12, 0.045] // rare dry rust
+  else if (region > 0.57) color = [0.18, 0.38, 0.075] // sunlit olive
+  else if (region > -0.04) color = [0.11, 0.32, 0.052] // olive
+  else color = [0.065, 0.24, 0.035] // forest green
   return color.map(channel => channel * (0.92 + variation * 0.12))
 }
 
@@ -97,7 +97,7 @@ export function useGrassGeometry(rect, count, layer = 'fine') {
       } else if (layer === 'tuft') {
         writeBlade(target, placed++, x, y, angle + (rand() - 0.5) * 0.28,
           (0.042 + rand() * 0.066) * scale, 0.014 + rand() * 0.013,
-          Math.min(1, batch.tone * 0.72 + rand() * 0.28), 0.68 + rand() * 0.22,
+          Math.min(1, batch.tone * 0.72 + rand() * 0.28), 0.78 + rand() * 0.18,
           batch.stiffness * (0.90 + rand() * 0.18), (rand() - 0.5) * 0.18,
           { ...batch, leafTone: rand() }, rand)
       } else {
