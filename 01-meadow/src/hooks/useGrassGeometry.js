@@ -39,7 +39,7 @@ function buildBladeStrip() {
   return geometry
 }
 
-function writeBlade(target, index, x, y, angle, length, width, tone, opacity, stiffness, curl, rand) {
+function writeBlade(target, index, x, y, angle, length, width, tone, opacity, stiffness, curl, batch, rand) {
   target.roots[index * 2] = x
   target.roots[index * 2 + 1] = y
   target.dirs[index * 4] = Math.cos(angle)
@@ -52,19 +52,22 @@ function writeBlade(target, index, x, y, angle, length, width, tone, opacity, st
   target.vars[index * 4 + 3] = opacity
   target.vars2[index * 2] = stiffness
   target.vars2[index * 2 + 1] = curl
+  target.batch[index * 4] = batch.tone
+  target.batch[index * 4 + 1] = batch.leafTone
+  target.batch[index * 4 + 2] = batch.phase
+  target.batch[index * 4 + 3] = batch.dry
 }
 
-function paletteAt(u, v, tone, rand) {
+function paletteAt(u, v, tone, variation) {
   // Broad, deterministic colour regions keep warm blades in natural patches
   // instead of distributing unrelated pixels across the field.
   const region = fieldNoise(u * 2.4 + 11.7, v * 2.1 - 4.2) + tone * 0.24
   let color
-  if (region > 0.77 && rand() > 0.96) color = [0.13, 0.08, 0.032] // rare dry rust
+  if (region > 0.77 && variation > 0.985) color = [0.13, 0.08, 0.032] // rare dry rust
   else if (region > 0.57) color = [0.14, 0.29, 0.045] // sunlit olive
   else if (region > -0.04) color = [0.09, 0.25, 0.04] // olive
   else color = [0.04, 0.16, 0.025] // forest green
-  const variation = 0.88 + rand() * 0.16
-  return color.map(channel => channel * variation)
+  return color.map(channel => channel * (0.92 + variation * 0.12))
 }
 
 export function useGrassGeometry(rect, count, layer = 'fine') {
@@ -77,62 +80,74 @@ export function useGrassGeometry(rect, count, layer = 'fine') {
     const target = {
       roots: new Float32Array(count * 2), dirs: new Float32Array(count * 4),
       vars: new Float32Array(count * 4), vars2: new Float32Array(count * 2),
+      batch: new Float32Array(count * 4),
       palette: new Float32Array(count * 3),
     }
     const rand = makeRandom(MEADOW_SEED + (layer === 'fine' ? 0 : layer === 'tuft' ? 101 : 202))
     let placed = 0
-    const emit = (u, v, angle, scale, clusterTone = rand()) => {
-      if (placed >= count || !growsHere(u, v)) return
+    const emit = (u, v, angle, scale, batch) => {
+      if (placed >= count) return
       const x = rx + u * rw
       const y = ry + v * rh
-      const palette = paletteAt(u, v, clusterTone, rand)
       if (layer === 'fine') {
         writeBlade(target, placed++, x, y, angle + (rand() - 0.5) * 1.9,
-          (0.027 + rand() * 0.065) * scale, 0.0022 + rand() * 0.0029,
-          clusterTone, 0.74 + rand() * 0.20, 0.72 + rand() * 0.28, (rand() - 0.5) * 0.22, rand)
+          (0.024 + rand() * 0.052) * scale, 0.0028 + rand() * 0.0031,
+          batch.tone, 0.74 + rand() * 0.20, batch.stiffness * (0.92 + rand() * 0.16),
+          (rand() - 0.5) * 0.12, { ...batch, leafTone: rand() }, rand)
       } else if (layer === 'tuft') {
         writeBlade(target, placed++, x, y, angle + (rand() - 0.5) * 0.28,
-          (0.055 + rand() * 0.095) * scale, 0.009 + rand() * 0.010,
-          Math.min(1, clusterTone * 0.72 + rand() * 0.28), 0.68 + rand() * 0.22,
-          0.78 + rand() * 0.25, (rand() - 0.5) * 0.42, rand)
+          (0.042 + rand() * 0.066) * scale, 0.014 + rand() * 0.013,
+          Math.min(1, batch.tone * 0.72 + rand() * 0.28), 0.68 + rand() * 0.22,
+          batch.stiffness * (0.90 + rand() * 0.18), (rand() - 0.5) * 0.18,
+          { ...batch, leafTone: rand() }, rand)
       } else {
         writeBlade(target, placed++, x, y, angle + (rand() - 0.5) * 2.2,
-          (0.036 + rand() * 0.052) * scale, 0.010 + rand() * 0.010,
-          0.26 + clusterTone * 0.55, 0.56 + rand() * 0.20,
-          1.05 + rand() * 0.22, (rand() - 0.5) * 0.65, rand)
+          (0.027 + rand() * 0.038) * scale, 0.020 + rand() * 0.016,
+          0.26 + batch.tone * 0.55, 0.56 + rand() * 0.20,
+          batch.stiffness * (0.92 + rand() * 0.16), (rand() - 0.5) * 0.10,
+          { ...batch, leafTone: rand() }, rand)
       }
       const i = placed - 1
-      target.palette.set(palette, i * 3)
+      target.palette.set(batch.palette, i * 3)
     }
 
-    if (layer === 'fine') {
-      for (let attempts = count * 3; attempts-- > 0 && placed < count;) {
-        emit(rand(), rand(), rand() * Math.PI * 2, 0.88 + rand() * 0.24)
-      }
-    } else {
-      const clusterCount = layer === 'tuft' ? Math.ceil(count / 7) : Math.ceil(count / 5)
-      for (let c = 0; c < clusterCount && placed < count; c++) {
+    // Every layer begins from a plant centre.  A cluster shares its palette,
+    // wind phase and structural stiffness; only the leaves vary around it.
+    const averageLeaves = layer === 'fine' ? 6 : layer === 'tuft' ? 9 : 5
+    const clusterCount = Math.ceil(count / averageLeaves)
+    for (let c = 0; c < clusterCount * 2 && placed < count; c++) {
         const u = 0.035 + rand() * 0.93
         const v = 0.035 + rand() * 0.93
+        if (!growsHere(u, v)) continue
         const flow = rand() * Math.PI * 2
-        const siblings = layer === 'tuft' ? 5 + Math.floor(rand() * 5) : 3 + Math.floor(rand() * 5)
-        const radius = layer === 'tuft' ? 0.006 + rand() * 0.017 : 0.008 + rand() * 0.020
+        const siblings = layer === 'fine' ? 4 + Math.floor(rand() * 6)
+          : layer === 'tuft' ? 7 + Math.floor(rand() * 10)
+            : 5 + Math.floor(rand() * 5)
+        const radius = layer === 'fine' ? 0.003 + rand() * 0.010
+          : layer === 'tuft' ? 0.006 + rand() * 0.017
+            : 0.008 + rand() * 0.020
         const tone = rand()
+        const batch = {
+          tone,
+          phase: rand(),
+          dry: rand() > 0.982 ? 1 : 0,
+          stiffness: (layer === 'clover' ? 1.06 : layer === 'tuft' ? 0.82 : 0.75) + rand() * 0.20,
+          palette: paletteAt(u, v, tone, rand()),
+        }
         for (let s = 0; s < siblings && placed < count; s++) {
           const a = rand() * Math.PI * 2
           const d = radius * Math.sqrt(rand())
-          const leafAngle = layer === 'tuft'
-            ? flow + (s / siblings) * Math.PI * 2 + (rand() - 0.5) * 0.42
-            : flow
-          emit(u + Math.cos(a) * d, v + Math.sin(a) * d, leafAngle, 0.80 + rand() * 0.38, tone)
+          const leafAngle = flow + (s / siblings) * Math.PI * 2
+            + (rand() - 0.5) * (layer === 'fine' ? 0.48 : layer === 'tuft' ? 0.24 : 0.34)
+          emit(u + Math.cos(a) * d, v + Math.sin(a) * d, leafAngle, 0.80 + rand() * 0.38, batch)
         }
-      }
     }
 
     geometry.setAttribute('aRoot', new THREE.InstancedBufferAttribute(target.roots, 2))
     geometry.setAttribute('aDir', new THREE.InstancedBufferAttribute(target.dirs, 4))
     geometry.setAttribute('aVar', new THREE.InstancedBufferAttribute(target.vars, 4))
     geometry.setAttribute('aVar2', new THREE.InstancedBufferAttribute(target.vars2, 2))
+    geometry.setAttribute('aBatch', new THREE.InstancedBufferAttribute(target.batch, 4))
     geometry.setAttribute('aPalette', new THREE.InstancedBufferAttribute(target.palette, 3))
     geometry.instanceCount = placed
     return geometry

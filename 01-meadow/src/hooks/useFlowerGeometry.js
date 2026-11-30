@@ -33,6 +33,11 @@ export function useFlowerGeometry(rect, totalCount) {
     }
 
     let placed = 0
+    const patches = Array.from({ length: 30 }, () => ({
+      u: 0.06 + rand() * 0.88,
+      v: 0.06 + rand() * 0.88,
+      radius: 0.018 + rand() * 0.052,
+    }))
 
     // Scatter each type proportionally. Rejection sampling makes blooms form
     // loose meadow clusters rather than an evenly-spaced particle field.
@@ -41,8 +46,11 @@ export function useFlowerGeometry(rect, totalCount) {
       let accepted = 0
       let attempts = 0
       while (accepted < n && attempts++ < n * 12 && placed < totalCount) {
-        const u = rand()
-        const v = rand()
+        const patch = rand() < 0.68 ? patches[Math.floor(rand() * patches.length)] : null
+        const theta = rand() * Math.PI * 2
+        const distance = patch ? patch.radius * Math.sqrt(rand()) : 0
+        const u = patch ? patch.u + Math.cos(theta) * distance : rand()
+        const v = patch ? patch.v + Math.sin(theta) * distance : rand()
         if (Math.min(u, v, 1 - u, 1 - v) < 0.025 || flowerPatch(u, v) < -0.38) continue
         const wx = rx + u * rw
         const wy = ry + v * rh

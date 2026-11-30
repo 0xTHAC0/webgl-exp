@@ -28,7 +28,7 @@ const FINE_GRASS_COUNT = IS_MOBILE ? 18000 : 60000
 const TUFT_COUNT = IS_MOBILE ? 4000 : 14000
 const CLOVER_COUNT = IS_MOBILE ? 750 : 2500
 // Flowers are an accent over the two grass layers, never a confetti field.
-const FLOWER_COUNT = IS_MOBILE ? 90 : 340
+const FLOWER_COUNT = IS_MOBILE ? 165 : 680
 
 function createGrassMaterial(rectVec4, layer, shadow = false) {
   return new THREE.ShaderMaterial({
