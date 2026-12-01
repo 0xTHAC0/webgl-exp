@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createMeadow } from './meadow/createMeadow'
+import { createMeadow, DEFAULT_BLADES } from './meadow/createMeadow'
 import { watchFrameMask } from './meadow/frameMask'
 import { startCloudShadows } from './meadow/clouds'
 import { Controls } from './components/Controls'
+import { BladeTuning } from './components/BladeTuning'
 
 export default function App() {
   const containerRef = useRef(null)
@@ -13,6 +14,9 @@ export default function App() {
   const [status, setStatus] = useState('loading') // 'loading' | 'live' | 'static'
   const [phase, setPhase] = useState({ index: 1, locked: false })
   const [mowing, setMowing] = useState(false)
+  const [blades, setBlades] = useState(DEFAULT_BLADES)
+  const bladesRef = useRef(blades)
+  bladesRef.current = blades
 
   useEffect(() => {
     const container = containerRef.current
@@ -26,6 +30,7 @@ export default function App() {
       return stopMask
     }
     meadowRef.current = meadow
+    meadow.setBlades(bladesRef.current)
     setStatus('live')
     const stopClouds = startCloudShadows(cloudsRef.current, container)
     return () => {
@@ -35,6 +40,10 @@ export default function App() {
       meadowRef.current = null
     }
   }, [])
+
+  useEffect(() => {
+    meadowRef.current?.setBlades(blades)
+  }, [blades])
 
   const onTool = useCallback((on) => {
     meadowRef.current?.setTool(on)
@@ -53,13 +62,16 @@ export default function App() {
       <canvas ref={canvasRef} />
       <div ref={cloudsRef} className="clouds" />
       {status === 'live' && (
-        <Controls
-          phase={phase}
-          onPhase={onPhase}
-          mowing={mowing}
-          onTool={onTool}
-          onSound={onSound}
-        />
+        <>
+          <Controls
+            phase={phase}
+            onPhase={onPhase}
+            mowing={mowing}
+            onTool={onTool}
+            onSound={onSound}
+          />
+          <BladeTuning settings={blades} onChange={setBlades} onReset={() => setBlades(DEFAULT_BLADES)} />
+        </>
       )}
     </main>
   )

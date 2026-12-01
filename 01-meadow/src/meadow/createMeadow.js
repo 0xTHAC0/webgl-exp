@@ -88,6 +88,9 @@ export const PHASES = [
   { name: 'night', at: 0.82, tint: [0.5, 0.6, 0.82], angle: 1.6, shadowLen: 1.4, shadow: 0.4, night: 1, cloud: 0.2 },
 ]
 
+// Blade tuning. These defaults reproduce the original blade exactly.
+export const DEFAULT_BLADES = { width: 1, fullness: 2.4, tipTaper: 1, curl: 0, brightness: 1 }
+
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 
 // The weather now, and the wind it makes at a point. This mirrors `windField` in WIND_FRAG.
@@ -249,7 +252,14 @@ export function createMeadow(container, canvas, options = {}) {
   })
   const blended = { transparent: true, depthWrite: false }
 
-  const grassMaterial = material(GLSL.GRASS_VERT, GLSL.GRASS_FRAG)
+  const bladeUniforms = {
+    uBladeWidth: { value: DEFAULT_BLADES.width },
+    uBladeFullness: { value: DEFAULT_BLADES.fullness },
+    uTipTaper: { value: DEFAULT_BLADES.tipTaper },
+    uBladeCurl: { value: DEFAULT_BLADES.curl },
+    uBladeBrightness: { value: DEFAULT_BLADES.brightness },
+  }
+  const grassMaterial = material(GLSL.GRASS_VERT, GLSL.GRASS_FRAG, {}, bladeUniforms)
   const groundMaterial = material(GLSL.GROUND_VERT, GLSL.GROUND_FRAG, { blending: NoBlending })
   const stemMaterial = material(GLSL.STEM_VERT, GLSL.STEM_FRAG)
   // Flower heads are drawn solid: alpha to coverage gives their petals soft edges without sorting.
@@ -1706,6 +1716,16 @@ export function createMeadow(container, canvas, options = {}) {
       toolOn = on
       resetBlade = true
       lastInteraction = performance.now()
+    },
+    // Tune the grass blades live. Settings left out go back to their DEFAULT_BLADES value.
+    setBlades(settings) {
+      const { width, fullness, tipTaper, curl, brightness } = { ...DEFAULT_BLADES, ...settings }
+      bladeUniforms.uBladeWidth.value = width
+      bladeUniforms.uBladeFullness.value = fullness
+      bladeUniforms.uTipTaper.value = tipTaper
+      bladeUniforms.uBladeCurl.value = curl
+      bladeUniforms.uBladeBrightness.value = brightness
+      if (reducedMotion.matches) render()
     },
     // Returns false when the browser has no audio.
     setSound(on) {

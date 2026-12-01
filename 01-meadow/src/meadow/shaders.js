@@ -91,6 +91,12 @@ attribute vec4 aDir;  // direction.xy, length, lean
 attribute vec4 aVar;  // half width, hue, flex, phase
 attribute vec2 aVar2; // tuft tone, floppiness
 uniform vec2 uLight;
+// blade tuning (the defaults give the original blade): width scale, how long the blade stays full before it narrows,
+// how far the tip closes to a point (1 = sharp, lower = blunter), and a sideways curl
+uniform float uBladeWidth;
+uniform float uBladeFullness;
+uniform float uTipTaper;
+uniform float uBladeCurl;
 varying float vT;
 varying float vSide;
 varying vec3 vTone; // hue, tuft tone, dryness
@@ -130,8 +136,10 @@ void main() {
   float tl = length(tang);
   vec2 tn = tl > 1e-4 ? tang / tl : aDir.xy;
   // a cut blade ends square instead of in a point
-  float wd = aVar.x * (0.55 + 0.45 * smoothstep(0.0, 0.3, t)) * (1.0 - pow(t, 2.4) * (1.0 - 0.75 * stub));
-  vec2 xy = aRoot + c + vec2(-tn.y, tn.x) * side * wd;
+  float wd = aVar.x * uBladeWidth * (0.55 + 0.45 * smoothstep(0.0, 0.3, t)) * (1.0 - pow(t, uBladeFullness) * uTipTaper * (1.0 - 0.75 * stub));
+  // each blade curls its own way, most through the middle
+  float curl = uBladeCurl * (fract(phase * 23.17) - 0.5) * 0.3 * sin(t * 3.14159) * (0.25 + 0.75 * t) * L;
+  vec2 xy = aRoot + c + vec2(-tn.y, tn.x) * (side * wd + curl);
   float z = L * up * t * (1.0 - 0.25 * t) + phase * 0.012;
 
   vT = t;
@@ -155,6 +163,7 @@ varying float vSheen;
 varying float vCloud;
 varying float vGlow;
 varying float vCut;
+uniform float uBladeBrightness;
 
 void main() {
   vec3 root = vec3(0.035, 0.095, 0.03);
@@ -173,7 +182,7 @@ void main() {
   col += vec3(0.1, 0.13, 0.035) * vSheen * smoothstep(0.15, 1.0, vT);
   // a fresh cut end is pale, like straw; it greens again as the blade grows back
   col = mix(col, vec3(0.66, 0.62, 0.34) * (0.8 + 0.25 * vTone.y), smoothstep(0.6, 1.0, vCut) * smoothstep(0.5, 1.0, vT) * 0.8);
-  col *= mix(0.66, 1.0, vCloud);
+  col *= mix(0.66, 1.0, vCloud) * uBladeBrightness;
   gl_FragColor = vec4(lit(col, vGlow), 1.0);
 }
 `

@@ -16,6 +16,8 @@ A top-down meadow you can brush through, hold still to whirl into a vortex, clic
 
 The earlier react-three-fiber rebuild has been replaced by a plain three.js engine, which fixes the grass. Blades are now opaque, depth-tested ribbons that rise towards the camera. The scene is drawn at a fixed 100 px per world unit, so blades stay the same size on every screen. Previously they were translucent strips scaled with the viewport. The new engine also adds flower heads that lose and regrow petals, cut-grass clippings, butterflies, dragonflies, bees and fireflies, weather, a vortex smear and synthesized audio. react-three-fiber and drei are removed, and three is upgraded to 0.187. See [ADR 0002](01-meadow/docs/adr/0002-plain-three-meadow-engine.md).
 
+The **Blade tuning** panel (top right) is kept. It has live sliders for fullness, tip taper, width, curl and brightness, now driving the new grass shader, and its defaults give the original blade.
+
 ### Layout
 
 | File | Role |
@@ -27,6 +29,7 @@ The earlier react-three-fiber rebuild has been replaced by a plain three.js engi
 | `src/meadow/frameMask.js` | The watercolour frame: an SVG mask whose alpha decides where plants grow |
 | `src/meadow/clouds.js` | Cloud shadows drifting over the page |
 | `src/App.jsx`, `src/components/Controls.jsx` | React shell: mounts the engine, phase dots, sound and scythe toggles |
+| `src/components/BladeTuning.jsx` | The Blade tuning panel; calls the engine's `setBlades()` |
 
 ### Shaders
 
@@ -39,7 +42,7 @@ Interaction fields are half-float textures, updated each frame by full-screen pa
 Scene:
 
 - `GROUND_VERT` / `GROUND_FRAG`: soil, thatch and moss, masked by the frame.
-- `GRASS_VERT` / `GRASS_FRAG`: instanced blades. They bend along a quadratic curve under wind and push, end square where cut, and are shaded from root to tip with a sheen where they're laid over.
+- `GRASS_VERT` / `GRASS_FRAG`: instanced blades. They bend along a quadratic curve under wind and push, end square where cut, and are shaded from root to tip with a sheen where they're laid over. The `uBlade*` and `uTipTaper` uniforms are the Blade tuning controls.
 - `STEM_VERT` / `STEM_FRAG`: flower stems.
 - `FLOWER_VERT` / `FLOWER_FRAG`: daisy, buttercup, lavender, pink and clover heads, drawn procedurally. They tilt on their stems, close at night and shed petals. The same shaders draw their shadows.
 - `PETAL_*`, `CLIPPING_*`, `CRITTER_*`, `SCYTHE_*`: CPU-simulated petals, clippings, butterflies, dragonflies, bees and fireflies, and the scythe (steel, wooden handle and grips, lit by the scene's sun).
