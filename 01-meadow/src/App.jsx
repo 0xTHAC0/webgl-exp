@@ -1,92 +1,78 @@
-import { useState, useCallback, useEffect } from 'react'
-import { Canvas } from '@react-three/fiber'
-import * as THREE from 'three'
-import { Meadow } from './components/Meadow'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createMeadow, DEFAULT_BLADES } from './meadow/createMeadow'
+import { watchFrameMask } from './meadow/frameMask'
+import { startCloudShadows } from './meadow/clouds'
 import { Controls } from './components/Controls'
-import { CanvasErrorBoundary } from './components/ErrorBoundary'
-import { useAmbientAudio } from './hooks/useAmbientAudio'
-
-const DEFAULT_BLADE_SETTINGS = {
-  fullness: 0.70,
-  tipTaper: 0.73,
-  width: 0.88,
-  curl: 0.38,
-  brightness: 0.92,
-}
+import { BladeTuning } from './components/BladeTuning'
 
 export default function App() {
-  const [phaseIndex, setPhaseIndex] = useState(1) // midday default
-  const [lockedPhase, setLockedPhase] = useState(null)
-  const [scytheOn, setScytheOn] = useState(false)
-  const [soundOn, setSoundOn] = useState(false)
-  const [bladeSettings, setBladeSettings] = useState(DEFAULT_BLADE_SETTINGS)
-  useAmbientAudio(soundOn)
-
-  const lastTap = useCallback((() => {
-    const taps = {}
-    return (i) => {
-      const now = performance.now()
-      if (taps[i] && now - taps[i] < 400) {
-        // Double-tap: lock/unlock
-        setLockedPhase(prev => prev === i ? null : i)
-        taps[i] = 0
-      } else {
-        taps[i] = now
-        setPhaseIndex(i)
-      }
-    }
-  })(), [])
+  const containerRef = useRef(null)
+  const fallbackRef = useRef(null)
+  const canvasRef = useRef(null)
+  const cloudsRef = useRef(null)
+  const meadowRef = useRef(null)
+  const [status, setStatus] = useState('loading') // 'loading' | 'live' | 'static'
+  const [phase, setPhase] = useState({ index: 1, locked: false })
+  const [mowing, setMowing] = useState(false)
+  const [blades, setBlades] = useState(DEFAULT_BLADES)
+  const bladesRef = useRef(blades)
+  bladesRef.current = blades
 
   useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === 'Escape' && scytheOn) setScytheOn(false)
+    const container = containerRef.current
+    const meadow = createMeadow(container, canvasRef.current, {
+      framed: true,
+      onPhase: (index, locked) => setPhase({ index, locked }),
+    })
+    const stopMask = watchFrameMask(container, fallbackRef.current, (mask) => meadow?.setMask(mask))
+    if (!meadow) {
+      setStatus('static')
+      return stopMask
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [scytheOn])
+    meadowRef.current = meadow
+    meadow.setBlades(bladesRef.current)
+    setStatus('live')
+    const stopClouds = startCloudShadows(cloudsRef.current, container)
+    return () => {
+      stopClouds()
+      stopMask()
+      meadow.dispose()
+      meadowRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    meadowRef.current?.setBlades(blades)
+  }, [blades])
+
+  const onTool = useCallback((on) => {
+    meadowRef.current?.setTool(on)
+    setMowing(on)
+  }, [])
+  const onPhase = useCallback((index, lock) => meadowRef.current?.setPhase(index, lock), [])
+  const onSound = useCallback((on) => meadowRef.current?.setSound(on) ?? false, [])
+
+  const className = ['meadow', 'framed', status === 'live' && 'live', status === 'static' && 'static', mowing && 'mowing']
+    .filter(Boolean)
+    .join(' ')
 
   return (
-    <div style={{ width: '100%', height: '100%', background: '#171815', position: 'relative' }}>
-      <main aria-label="Interactive meadow" style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
-        <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(ellipse at 48% 45%, #203f18 0%, #152713 64%, #171815 100%)', zIndex: 0 }} />
-        <CanvasErrorBoundary>
-          <Canvas
-            camera={{ fov: 60, near: 0.1, far: 100, position: [0, 0, 10] }}
-            gl={{
-              antialias: true,
-              alpha: false,
-              powerPreference: 'high-performance',
-              toneMapping: THREE.NoToneMapping,
-            }}
-            onCreated={({ gl }) => gl.setClearColor(new THREE.Color('#0a1609'), 1)}
-            style={{ position: 'relative', zIndex: 1, width: '100%', height: '100%' }}
-            dpr={Math.min(window.devicePixelRatio || 1, 1.5)}
-          >
-            <Meadow
-              phaseIndex={phaseIndex}
-              locked={lockedPhase !== null}
-              scytheOn={scytheOn}
-              soundOn={soundOn}
-              bladeSettings={bladeSettings}
-            />
-          </Canvas>
-        </CanvasErrorBoundary>
-      </main>
-
-      {/* UI controls */}
-      <Controls
-        phaseIndex={phaseIndex}
-        lockedPhase={lockedPhase}
-        onPhase={lastTap}
-        scytheOn={scytheOn}
-        onScythe={() => setScytheOn(v => !v)}
-        soundOn={soundOn}
-        onSound={() => setSoundOn(v => !v)}
-        bladeSettings={bladeSettings}
-        onBladeSettings={setBladeSettings}
-        onResetBlades={() => setBladeSettings(DEFAULT_BLADE_SETTINGS)}
-      />
-
-    </div>
+    <main ref={containerRef} className={className} aria-label="Interactive meadow">
+      <div ref={fallbackRef} className="fallback" />
+      <canvas ref={canvasRef} />
+      <div ref={cloudsRef} className="clouds" />
+      {status === 'live' && (
+        <>
+          <Controls
+            phase={phase}
+            onPhase={onPhase}
+            mowing={mowing}
+            onTool={onTool}
+            onSound={onSound}
+          />
+          <BladeTuning settings={blades} onChange={setBlades} onReset={() => setBlades(DEFAULT_BLADES)} />
+        </>
+      )}
+    </main>
   )
 }
