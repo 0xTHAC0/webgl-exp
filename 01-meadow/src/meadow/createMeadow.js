@@ -928,8 +928,10 @@ export function createMeadow(container, canvas, options = {}) {
   // ---------------------------------------------------------------------------------------------- critters
 
   const critters = []
-  const critterPose = dynamicAttribute(32, 4) // aPos: position.xy, height, heading
-  const critterKind = dynamicAttribute(32, 4) // aKind: type, wings open, size, seed
+  // Room for every critter the field can hold at once: butterflies, dragonflies, bees, fireflies and moths.
+  const MAX_CRITTERS = 40
+  const critterPose = dynamicAttribute(MAX_CRITTERS, 4) // aPos: position.xy, height, heading
+  const critterKind = dynamicAttribute(MAX_CRITTERS, 4) // aKind: type, wings open, size, seed
   function critterGeometry() {
     const geometry = quadGeometry()
     geometry.setAttribute('aPos', critterPose)
@@ -979,6 +981,8 @@ export function createMeadow(container, canvas, options = {}) {
     for (let i = 0; i < (coarse ? 1 : 2); i++) critters.push(make(1, 0.2 + Math.random() * 0.04))
     for (let i = 0; i < (coarse ? 3 : 6); i++) critters.push(make(3, 0.095 + Math.random() * 0.02))
     for (let i = 0; i < (coarse ? 8 : 16); i++) critters.push(make(2, 0.09 + Math.random() * 0.05))
+    // moths only come out after dark, so they cost nothing by day beyond sitting in the buffer
+    for (let i = 0; i < (coarse ? 2 : 3); i++) critters.push(make(4, 0.15 + Math.random() * 0.05))
     critters.forEach((c, i) => {
       if (i < 2 || c.kind === 3) {
         c.x = (Math.random() - 0.5) * 4
@@ -995,8 +999,13 @@ export function createMeadow(container, canvas, options = {}) {
     })
   }
 
+  // How many of each kind are actually out, for the debug overlay and the tests: a critter scaled to nothing is
+  // in the buffer but not in the meadow, and that is the difference worth being able to see.
+  const abroadByKind = [0, 0, 0, 0, 0]
+
   function updateCritters(dt, now) {
     const night = phase.night
+    abroadByKind.fill(0)
     const reach = pushUniforms.uVRadius.value
     let fly = 0
     critters.forEach((c, index) => {
@@ -1032,6 +1041,8 @@ export function createMeadow(container, canvas, options = {}) {
         c.open = smoothstep(0.5, 1, night) * (0.3 + 0.7 * blink) * maskAt(c.x, c.y)
         critterPose.setXYZW(index, c.x, c.y, 0, 0)
         critterKind.setXYZW(index, 2, c.open, c.size, c.seed)
+        // A firefly is always full size; what fades is its light, so that is what "out" means for one.
+        if (c.open > 0.05) abroadByKind[2]++
         if (fly < 16) uFly.value[fly++].set(c.x, c.y, c.open)
         return
       }
@@ -1070,22 +1081,23 @@ export function createMeadow(container, canvas, options = {}) {
         const tx = c.tx - c.x
         const ty = c.ty - c.y
         const dist = Math.hypot(tx, ty) || 1
-        const speed = c.kind === 0
+        const flutters = c.kind === 0 || c.kind === 4
+        const speed = flutters
           ? (c.away ? 2.6 : 0.9) + 0.5 * Math.sin(now * 2.3 + c.seed * 9)
           : c.kind === 3
             ? Math.min(c.away ? 3 : 2.1, 0.5 + dist * 2.5)
             : Math.min(5.5, 1 + dist * 3.5)
-        const weave = c.kind === 0
+        const weave = flutters
           ? Math.sin(now * 3.1 + c.seed * 20) * 0.9
           : c.kind === 3
             ? Math.sin(now * 9 + c.seed * 20) * 0.7 * Math.min(1, dist)
             : 0
-        const k = 1 - Math.exp(-dt * (c.kind === 0 ? 3 : c.kind === 3 ? 6 : 9))
+        const k = 1 - Math.exp(-dt * (flutters ? 3 : c.kind === 3 ? 6 : 9))
         c.vx += ((tx / dist) * speed - (ty / dist) * weave - c.vx) * k
         c.vy += ((ty / dist) * speed + (tx / dist) * weave - c.vy) * k
         if (dist < 0.1 && !c.away) {
           c.state = c.kind === 1 ? 'hover' : 'rest'
-          c.timer = c.kind === 0 ? 3 + Math.random() * 6 : c.kind === 3 ? 0.9 + Math.random() * 2 : 0.5 + Math.random() * 1.6
+          c.timer = flutters ? 3 + Math.random() * 6 : c.kind === 3 ? 0.9 + Math.random() * 2 : 0.5 + Math.random() * 1.6
         } else if (c.timer < -14 && !c.away) {
           pickTarget(c)
         }
@@ -1101,7 +1113,7 @@ export function createMeadow(container, canvas, options = {}) {
       let swayX = 0
       let swayY = 0
       if (c.state !== 'rest') {
-        const drift = c.kind === 0 ? 0.32 : c.kind === 3 ? 0.22 : 0.1
+        const drift = (c.kind === 0 || c.kind === 4) ? 0.32 : c.kind === 3 ? 0.22 : 0.1
         c.x += w.dx * w.gust * drift * dt
         c.y += w.dy * w.gust * drift * dt
       } else {
@@ -1118,13 +1130,16 @@ export function createMeadow(container, canvas, options = {}) {
       }
       const height = c.state === 'rest' ? 0.15 : 1
       c.height += (height - c.height) * (1 - Math.exp(-dt * 4))
-      c.open = c.kind === 0
+      c.open = (c.kind === 0 || c.kind === 4)
         ? c.state === 'rest'
           ? (0.55 + 0.45 * Math.sin(now * 1.4 + c.seed * 9)) * (1 - 0.65 * smoothstep(0.4, 0.8, w.gust))
           : Math.abs(Math.sin(now * 13 + c.seed * 9))
         : 0.5 + 0.5 * Math.sin(now * 60 + c.seed * 9)
       critterPose.setXYZW(index, c.x + swayX, c.y + swayY, c.height, c.heading)
-      critterKind.setXYZW(index, c.kind, c.open, c.size * (0.85 + 0.15 * c.height) * (1 - smoothstep(0.5, 0.85, night)), c.seed)
+      // Day creatures shrink away as it gets dark; the moth does the opposite and is only out after dusk.
+      const abroad = c.kind === 4 ? smoothstep(0.3, 0.75, night) : 1 - smoothstep(0.5, 0.85, night)
+      if (abroad > 0.05) abroadByKind[c.kind]++
+      critterKind.setXYZW(index, c.kind, c.open, c.size * (0.85 + 0.15 * c.height) * abroad, c.seed)
     })
     critterPose.needsUpdate = true
     critterKind.needsUpdate = true
@@ -1822,6 +1837,8 @@ export function createMeadow(container, canvas, options = {}) {
       bladesPlaced: grassPlaced,
       flowers: flowerCount,
       critters: critters.length,
+      // out right now, by kind: butterfly, dragonfly, firefly, bee, moth
+      crittersAbroad: abroadByKind.slice(),
       petals: petalCap,
       qualitySteps,
       calls: renderer.info.render.calls,

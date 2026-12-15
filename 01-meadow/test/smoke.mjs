@@ -269,6 +269,27 @@ const run = async () => {
   check('the poster button is offered', await cam.locator('.tuning-poster').count() === 1)
   await cam.close()
 
+  // Moths are the one critter that is only out after dark, so the pair of readings is the behaviour itself.
+  {
+    const counts = {}
+    for (const when of ['midday', 'night']) {
+      const p = await browser.newPage({ viewport: { width: 1100, height: 700 } })
+      await p.goto(`${url.replace(/\/$/, '')}/?debug&phase=${when}&seed=7`, { waitUntil: 'load' })
+      await p.waitForSelector('main.meadow.live', { timeout: 15000 })
+      await p.waitForTimeout(2500)
+      counts[when] = await p.evaluate(() => window.__meadow.stats().crittersAbroad)
+      await p.close()
+    }
+    check('moths are out at night', counts.night[4] > 0, `night ${JSON.stringify(counts.night)}`)
+    check('moths are not out at midday', counts.midday[4] === 0, `midday ${JSON.stringify(counts.midday)}`)
+    check('the day critters are out at midday', counts.midday[0] > 0 && counts.midday[3] > 0,
+      JSON.stringify(counts.midday))
+    check('the day critters have turned in at night', counts.night[0] === 0 && counts.night[3] === 0,
+      JSON.stringify(counts.night))
+    check('fireflies are lit at night and dark by day', counts.night[2] > 0 && counts.midday[2] === 0,
+      `night ${counts.night[2]}, midday ${counts.midday[2]}`)
+  }
+
   // An arbitrary seed has to grow a meadow that is actually drawn — the layout loop can place nothing at all if a
   // seed interacts badly with the frame mask, and that failure is invisible to every check above.
   for (const seedValue of ['1', '2', '4294967295', 'autumn']) {
