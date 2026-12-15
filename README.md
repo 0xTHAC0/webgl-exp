@@ -10,6 +10,8 @@ Add later experiments as `02-<name>/`, `03-<name>/`, and so on. Keep each experi
 
 ## 01-meadow
 
+[Open Meadow](https://0xthac0.github.io/webgl-exp/) · [Read the technical walkthrough](https://0xthac0.github.io/writing/a-grass-blade-in-a-tuft)
+
 A top-down meadow you can brush through, hold still to whirl into a vortex, click to scatter, and mow with a scythe. It runs through a 240-second day, from dawn to night.
 
 ### What changed
