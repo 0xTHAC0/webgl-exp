@@ -842,6 +842,7 @@ export function createMeadow(container, canvas, options = {}) {
   let toolOn = false // the scythe in particular, which several places below ask about by name
   let lastGustAt = -100
   let waterAmount = 0
+  let frozen = false
   const bladePos = new Vector2()
   const lastBladePos = new Vector2()
   let bladeAngle = SCYTHE_REST_ANGLE
@@ -1661,6 +1662,13 @@ export function createMeadow(container, canvas, options = {}) {
 
   function frame(timestamp) {
     frameId = requestAnimationFrame(frame)
+    // Frozen: the clock stops. Nothing advances — not the day, the weather, the grass, the critters or the
+    // petals in mid-air — but the meadow keeps being drawn, so it holds exactly as it was.
+    if (frozen) {
+      lastFrame = timestamp
+      render()
+      return
+    }
     // left alone for half a minute, run at half rate
     const idle = timestamp - lastInteraction > 3e4 && vortex < 0.02
     if (idle && (skipFrame = !skipFrame)) return
@@ -1795,6 +1803,12 @@ export function createMeadow(container, canvas, options = {}) {
       return tool
     },
     getTool: () => tool,
+    // Stop the clock, or start it again. Everything holds where it is; the meadow carries on being drawn.
+    setFrozen(on) {
+      frozen = !!on
+      lastInteraction = performance.now()
+      return frozen
+    },
     /**
      * A snapshot of what the engine is doing right now, for the debug overlay and the tests. Read-only, and every
      * number here is one the engine was already keeping, so asking costs nothing.
@@ -1817,6 +1831,7 @@ export function createMeadow(container, canvas, options = {}) {
       keyboard: { on: keyCursor.on, driving: keyDriving(), down: keyCursor.down, x: keyCursor.x, y: keyCursor.y },
       phase: { position: dayPosition, index: reportedPhase, locked: phaseLocked, night: phase.night },
       tool: { name: tool, on: toolOn, vortex, water: waterAmount },
+      frozen,
       view: { w: viewW, h: viewH },
     }),
     /**

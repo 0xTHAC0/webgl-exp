@@ -439,6 +439,28 @@ body:has(.meadow.framed) {
   opacity: 0.68;
 }
 
+.tuning-camera-toggle + .tuning-camera-toggle {
+  margin-top: 5px;
+}
+
+/* What each gesture does; the one being held lights up. */
+.tuning-gestures {
+  margin-top: 8px;
+  font-size: 0.85em;
+  line-height: 1.6;
+  list-style: none;
+}
+
+.tuning-gestures li {
+  opacity: 0.55;
+  transition: opacity 0.15s, color 0.15s;
+}
+
+.tuning-gestures li.on {
+  color: #cdee9c;
+  opacity: 1;
+}
+
 .tuning-camera-preview {
   margin-top: 8px;
   overflow: hidden;

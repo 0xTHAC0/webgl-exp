@@ -33,6 +33,29 @@ export const BLADE_PRESETS = {
 // ground grow back in seconds instead of the best part of a minute.
 export const TOOLS = ['hand', 'scythe', 'gust', 'water']
 
+/**
+ * What each hand gesture does. Counting on your fingers picks a tool, a fist stops the clock, and an open hand
+ * is the resting state where the meadow just follows your hand.
+ */
+export const GESTURE_ACTIONS = {
+  fist: { freeze: true, label: 'Fist · freeze' },
+  one: { tool: 'hand', label: 'One finger · hand' },
+  two: { tool: 'scythe', label: 'Two · scythe' },
+  three: { tool: 'gust', label: 'Three · gust' },
+  four: { tool: 'water', label: 'Four · water' },
+  open: { tool: 'hand', label: 'Open hand · wind' },
+}
+
+/**
+ * Turn a settled gesture into what the meadow should be doing: which tool is held and whether time is stopped.
+ * An unrecognised gesture, or no hand at all, changes nothing — it reports back what it was already given.
+ */
+export function gestureAction(gesture, current = { tool: 'hand', frozen: false }) {
+  const action = GESTURE_ACTIONS[gesture]
+  if (!action) return { tool: current.tool, frozen: current.frozen }
+  return { tool: action.tool ?? current.tool, frozen: !!action.freeze }
+}
+
 // The seed the meadow ships with. Every plant's position, height, tone and tilt comes out of this one number, so
 // the same seed always grows the same meadow and a different one grows a different meadow on the same terrain.
 export const DEFAULT_SEED = 20261116

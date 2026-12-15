@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BLADE_LIMITS, BLADE_PRESETS, DEFAULT_BLADES } from '../meadow/settings.js'
+import { BLADE_LIMITS, BLADE_PRESETS, DEFAULT_BLADES, GESTURE_ACTIONS } from '../meadow/settings.js'
 
 const SLIDERS = [
   ['fullness', 'Fullness'],
@@ -17,11 +17,21 @@ const PRESETS = [
 ]
 
 const CAMERA_LABEL = {
-  off: 'Wind from the camera',
   starting: 'Asking for the camera…',
-  on: 'Camera wind is on',
-  denied: 'Wind from the camera',
-  unavailable: 'Camera unavailable',
+  loading: 'Loading the hand reader…',
+}
+
+function cameraNote(camera, live) {
+  if (camera.state === 'denied') return 'Camera permission was refused. Allow it in the address bar to try again.'
+  if (camera.state === 'unavailable') return 'No camera is available in this browser.'
+  if (camera.notice === 'gestures-unavailable') {
+    return 'The hand reader could not be loaded, so the camera is raising wind from movement instead.'
+  }
+  if (camera.state === 'loading') return 'Fetching the hand reader, about 10 MB, once.'
+  if (live && camera.mode === 'gestures') return 'Hold up fingers to change tool, or a fist to stop time.'
+  if (live) return 'Wave a hand to raise a breeze.'
+  return 'Read on this device only. Nothing is recorded, stored or sent anywhere. Gestures fetch a hand-reading '
+    + 'model from a CDN the first time.'
 }
 
 // Two settings are "the same blade" when every slider sits within half a step of the other's.
@@ -32,6 +42,8 @@ export function BladeTuning({
   settings, onChange, onReset, seed, onSeed, onShuffle, shareUrl, camera, onCamera, onPoster,
 }) {
   const [open, setOpen] = useState(false)
+  const live = camera.state === 'on'
+  const busy = camera.state === 'starting' || camera.state === 'loading'
   const [draftSeed, setDraftSeed] = useState('')
   const [copied, setCopied] = useState(false)
 
@@ -117,22 +129,33 @@ export function BladeTuning({
             <button
               type="button"
               className="tuning-camera-toggle"
-              aria-pressed={camera.state === 'on'}
-              disabled={camera.state === 'starting' || camera.state === 'unavailable'}
-              onClick={() => onCamera(camera.state !== 'on')}
+              aria-pressed={live && camera.mode === 'motion'}
+              disabled={busy || camera.state === 'unavailable'}
+              onClick={() => onCamera(live && camera.mode === 'motion' ? false : 'motion')}
             >
-              {CAMERA_LABEL[camera.state]}
+              {busy ? CAMERA_LABEL[camera.state] : 'Wind from the camera'}
             </button>
-            <p className="tuning-note">
-              {camera.state === 'on'
-                ? 'Wave a hand at the camera to raise a breeze. The picture stays on this device.'
-                : camera.state === 'denied'
-                  ? 'Camera permission was refused. Allow it in the address bar to try again.'
-                  : camera.state === 'unavailable'
-                    ? 'No camera is available in this browser.'
-                    : 'Uses movement only. Nothing is recorded, stored or sent anywhere.'}
-            </p>
-            {camera.state === 'on' && <div ref={camera.previewRef} className="tuning-camera-preview" />}
+            <button
+              type="button"
+              className="tuning-camera-toggle"
+              aria-pressed={live && camera.mode === 'gestures'}
+              disabled={busy || camera.state === 'unavailable'}
+              onClick={() => onCamera(live && camera.mode === 'gestures' ? false : 'gestures')}
+            >
+              Hand gestures
+            </button>
+
+            <p className="tuning-note">{cameraNote(camera, live)}</p>
+
+            {live && camera.mode === 'gestures' && (
+              <ul className="tuning-gestures">
+                {Object.entries(GESTURE_ACTIONS).map(([name, action]) => (
+                  <li key={name} className={camera.gesture === name ? 'on' : undefined}>{action.label}</li>
+                ))}
+              </ul>
+            )}
+
+            {live && <div ref={camera.previewRef} className="tuning-camera-preview" />}
           </div>
         </section>
       )}

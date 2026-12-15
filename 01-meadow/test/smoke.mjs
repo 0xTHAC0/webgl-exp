@@ -150,7 +150,7 @@ const run = async () => {
   await cam.goto(`${url.replace(/\/$/, '')}/?debug`, { waitUntil: 'load' })
   await cam.waitForSelector('main.meadow.live', { timeout: 15000 })
   await cam.locator('.tuning-toggle').click()
-  await cam.locator('.tuning-camera-toggle').click()
+  await cam.locator('.tuning-camera-toggle').first().click()
   await cam.waitForSelector('.tuning-camera-toggle[aria-pressed="true"]', { timeout: 15000 })
   check('the camera starts when asked', true)
   check('the camera preview shows what it sees', await cam.locator('.tuning-camera-preview video').count() === 1)
@@ -182,7 +182,20 @@ const run = async () => {
     `gust ${motion.gust.toFixed(3)}, energy ${motion.energy.toFixed(3)}`)
   check('the debug overlay reports the camera', (await cam.locator('.debug').textContent()).includes('camera'))
 
-  await cam.locator('.tuning-camera-toggle').click()
+  // Gestures need a model from a CDN. Reading real hands cannot be tested against a fake camera that plays a
+  // test pattern — the finger counting is unit tested instead — but what must hold here is that a CDN we cannot
+  // reach leaves the meadow working on motion alone rather than breaking the camera.
+  await cam.route('**/cdn.jsdelivr.net/**', (r) => r.abort())
+  await cam.route('**/storage.googleapis.com/**', (r) => r.abort())
+  await cam.locator('.tuning-camera-toggle').nth(1).click()
+  await cam.waitForTimeout(4000)
+  const note = await cam.locator('.tuning-note').textContent()
+  check('an unreachable model falls back to motion wind', /could not be loaded/i.test(note), note.slice(0, 70))
+  const stillWindy = await cam.evaluate(() => window.__meadow.stats().motion.on)
+  check('the camera keeps working after the fallback', stillWindy === true, String(stillWindy))
+  check('the fallback is not an uncaught error', camErrors.length === 0, camErrors.join(' | '))
+
+  await cam.locator('.tuning-camera-toggle').first().click()
   await cam.waitForTimeout(300)
   const released = await cam.evaluate(() => document.querySelectorAll('.tuning-camera-preview').length === 0)
   check('switching it off releases the camera', released)

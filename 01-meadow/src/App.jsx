@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createMeadow } from './meadow/createMeadow'
-import { DEFAULT_BLADES, PHASES, normaliseBlades, normaliseSeed } from './meadow/settings.js'
+import { DEFAULT_BLADES, PHASES, gestureAction, normaliseBlades, normaliseSeed } from './meadow/settings.js'
 import { randomSeed, readUrlState, syncUrl, toShareUrl } from './meadow/urlState.js'
 import { startMotionCamera } from './meadow/camera.js'
+import { startGestureReader } from './meadow/gestures.js'
 import { startKeyboardPointer } from './meadow/keyboardPointer.js'
 import { watchFrameMask } from './meadow/frameMask'
 import { startCloudShadows } from './meadow/clouds'
@@ -42,7 +43,11 @@ export default function App() {
   const [seed, setSeed] = useState(start.seed)
   const [cameraState, setCameraState] = useState('off') // 'off' | 'starting' | 'on' | 'denied' | 'unavailable'
   const [keyHint, setKeyHint] = useState(false)
+  const [cameraMode, setCameraMode] = useState('motion') // 'motion' | 'gestures'
+  const [gesture, setGesture] = useState('none')
+  const [cameraNotice, setCameraNotice] = useState(null) // e.g. the hand reader would not load
   const cameraRef = useRef(null)
+  const gestureRef = useRef(null)
   const previewRef = useRef(null)
   const bladesRef = useRef(blades)
   bladesRef.current = blades
@@ -113,25 +118,62 @@ export default function App() {
     link.click()
   }, [])
 
+  // Act on a settled gesture: fingers pick a tool, a fist stops the clock. Nothing happens until a gesture has
+  // held for a few readings, so a hand passing through does not change anything.
+  const applyGesture = useCallback((sample) => {
+    const meadow = meadowRef.current
+    if (!meadow) return
+    setGesture(sample.gesture)
+    const now = { tool: meadow.getTool(), frozen: meadow.stats().frozen }
+    const next = gestureAction(sample.gesture, now)
+    if (next.frozen !== now.frozen) meadow.setFrozen(next.frozen)
+    if (next.tool !== now.tool) setTool(meadow.setTool(next.tool))
+    // The hand still steers the meadow while it is gesturing, as it does with motion alone.
+    meadow.setMotion({ x: sample.x, y: sample.y, present: sample.present, energy: 0.25, dx: 0, dy: 0 })
+  }, [])
+
   // The camera is opt-in, off by default, and released the moment it is switched off or the page goes away.
-  const onCamera = useCallback(async (wanted) => {
-    if (!wanted) {
+  // `mode` is 'motion' for wind from any movement, or 'gestures' for hand reading on top of it.
+  const onCamera = useCallback(async (mode) => {
+    gestureRef.current?.stop()
+    gestureRef.current = null
+    if (!mode) {
       cameraRef.current?.stop()
       cameraRef.current = null
       meadowRef.current?.setMotion(null)
+      meadowRef.current?.setFrozen(false)
       setCameraState('off')
+      setCameraNotice(null)
+      setGesture('none')
       return
     }
     if (!navigator.mediaDevices?.getUserMedia) return setCameraState('unavailable')
+    setCameraNotice(null)
     setCameraState('starting')
     try {
-      cameraRef.current = await startMotionCamera((sample) => meadowRef.current?.setMotion(sample))
+      cameraRef.current ??= await startMotionCamera((sample) => {
+        // While gestures are reading the hand, they own the meadow's movement; motion only fills in otherwise.
+        if (!gestureRef.current) meadowRef.current?.setMotion(sample)
+      })
+      if (mode === 'gestures') {
+        setCameraState('loading')
+        gestureRef.current = await startGestureReader(cameraRef.current.video, applyGesture)
+      }
       setCameraState('on')
+      setCameraMode(mode)
     } catch (error) {
-      cameraRef.current = null
-      setCameraState(error?.name === 'NotAllowedError' ? 'denied' : 'unavailable')
+      // A camera that was refused is over. A landmarker that would not load is not: the camera is already
+      // running, so it stays on raising wind from movement, and only the gesture reading is lost.
+      if (!cameraRef.current) {
+        setCameraState(error?.name === 'NotAllowedError' ? 'denied' : 'unavailable')
+      } else {
+        gestureRef.current = null
+        setCameraMode('motion')
+        setCameraState('on')
+        setCameraNotice('gestures-unavailable')
+      }
     }
-  }, [])
+  }, [applyGesture])
 
   // Show the viewer what the camera sees, so it is obvious what the meadow is reacting to.
   useEffect(() => {
@@ -144,7 +186,10 @@ export default function App() {
     }
   }, [cameraState])
 
-  useEffect(() => () => cameraRef.current?.stop(), [])
+  useEffect(() => () => {
+    gestureRef.current?.stop()
+    cameraRef.current?.stop()
+  }, [])
 
   // Arrow keys brush and mow, for anyone not using a pointer. The hint appears the first time a key moves it.
   useEffect(() => {
@@ -192,7 +237,7 @@ export default function App() {
             onSeed={onSeed}
             onShuffle={onShuffle}
             shareUrl={shareUrl}
-            camera={{ state: cameraState, previewRef }}
+            camera={{ state: cameraState, mode: cameraMode, notice: cameraNotice, gesture, previewRef }}
             onCamera={onCamera}
             onPoster={onPoster}
           />
