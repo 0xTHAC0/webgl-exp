@@ -9,9 +9,11 @@ import { watchFrameMask } from './meadow/frameMask'
 import { startCloudShadows } from './meadow/clouds'
 import { Controls } from './components/Controls'
 import { BladeTuning } from './components/BladeTuning'
+import { CameraHud } from './components/CameraHud'
 import { DebugOverlay } from './components/DebugOverlay'
 
 const BLADES_KEY = 'meadow-blades'
+const CAMERA_KEY = 'meadow-camera'
 
 // ?debug turns on the engine readout and puts the meadow on window.__meadow for poking at from a console.
 const DEBUG = typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug')
@@ -132,8 +134,11 @@ export default function App() {
     meadow.setMotion({ x: sample.x, y: sample.y, present: sample.present, energy: 0.25, dx: 0, dy: 0 })
   }, [])
 
-  // The camera is opt-in, off by default, and released the moment it is switched off or the page goes away.
-  // `mode` is 'motion' for wind from any movement, or 'gestures' for hand reading on top of it.
+  /**
+   * Turn the camera on or off. `mode` is 'gestures' to read hands, 'motion' for wind from any movement at all,
+   * or false to stop and release it. Reports back 'on', 'needs-gesture' when the browser will not hand over a
+   * camera without the visitor doing something first, or the state it ended in.
+   */
   const onCamera = useCallback(async (mode) => {
     gestureRef.current?.stop()
     gestureRef.current = null
@@ -145,9 +150,23 @@ export default function App() {
       setCameraState('off')
       setCameraNotice(null)
       setGesture('none')
-      return
+      // Switching it off by hand is remembered, so nobody is asked for a camera twice over.
+      try {
+        localStorage.setItem(CAMERA_KEY, 'off')
+      } catch {
+        // Nothing to remember it with; it will simply offer again next time.
+      }
+      return 'off'
     }
-    if (!navigator.mediaDevices?.getUserMedia) return setCameraState('unavailable')
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraState('unavailable')
+      return 'unavailable'
+    }
+    try {
+      localStorage.removeItem(CAMERA_KEY)
+    } catch {
+      // As above: not being able to remember is not a reason to refuse.
+    }
     setCameraNotice(null)
     setCameraState('starting')
     try {
@@ -161,17 +180,25 @@ export default function App() {
       }
       setCameraState('on')
       setCameraMode(mode)
+      return 'on'
     } catch (error) {
       // A camera that was refused is over. A landmarker that would not load is not: the camera is already
       // running, so it stays on raising wind from movement, and only the gesture reading is lost.
-      if (!cameraRef.current) {
-        setCameraState(error?.name === 'NotAllowedError' ? 'denied' : 'unavailable')
-      } else {
+      if (cameraRef.current) {
         gestureRef.current = null
         setCameraMode('motion')
         setCameraState('on')
         setCameraNotice('gestures-unavailable')
+        return 'on'
       }
+      // Safari will not start a camera that nothing asked for. That is worth waiting for a click over; a
+      // refusal, or no camera at all, is not.
+      if (error?.name === 'NotAllowedError' && !navigator.userActivation?.hasBeenActive) {
+        setCameraState('off')
+        return 'needs-gesture'
+      }
+      setCameraState(error?.name === 'NotAllowedError' ? 'denied' : 'unavailable')
+      return 'denied'
     }
   }, [applyGesture])
 
@@ -190,6 +217,48 @@ export default function App() {
     gestureRef.current?.stop()
     cameraRef.current?.stop()
   }, [])
+
+  // The camera is the point of the piece now, so it starts itself: gestures on load, as far as the browser
+  // allows. Safari and friends will not hand over a camera without a user gesture, so a refusal that is only
+  // about that is retried on the first click or key anywhere on the page. Somebody who turns it off is
+  // remembered and not asked again, and ?camera=off keeps it off for a link.
+  useEffect(() => {
+    if (status !== 'live') return
+    if (new URLSearchParams(location.search).get('camera') === 'off') return
+    try {
+      if (localStorage.getItem(CAMERA_KEY) === 'off') return
+    } catch {
+      // No storage is no reason not to start.
+    }
+
+    let cancelled = false
+    let waiting = null
+
+    const begin = async () => {
+      if (cancelled || cameraRef.current) return
+      const started = await onCamera('gestures')
+      // A browser that insists on a user gesture gets one: the next thing the visitor does anywhere.
+      if (!cancelled && started === 'needs-gesture') {
+        waiting = () => {
+          window.removeEventListener('pointerdown', waiting, true)
+          window.removeEventListener('keydown', waiting, true)
+          waiting = null
+          begin()
+        }
+        window.addEventListener('pointerdown', waiting, true)
+        window.addEventListener('keydown', waiting, true)
+      }
+    }
+    begin()
+
+    return () => {
+      cancelled = true
+      if (waiting) {
+        window.removeEventListener('pointerdown', waiting, true)
+        window.removeEventListener('keydown', waiting, true)
+      }
+    }
+  }, [status, onCamera])
 
   // Arrow keys brush and mow, for anyone not using a pointer. The hint appears the first time a key moves it.
   useEffect(() => {
@@ -228,6 +297,8 @@ export default function App() {
             tool={tool}
             onTool={onTool}
             onSound={onSound}
+            camera={{ state: cameraState, mode: cameraMode }}
+            onCamera={onCamera}
           />
           <BladeTuning
             settings={blades}
@@ -237,10 +308,9 @@ export default function App() {
             onSeed={onSeed}
             onShuffle={onShuffle}
             shareUrl={shareUrl}
-            camera={{ state: cameraState, mode: cameraMode, notice: cameraNotice, gesture, previewRef }}
-            onCamera={onCamera}
             onPoster={onPoster}
           />
+          <CameraHud camera={{ state: cameraState, mode: cameraMode, notice: cameraNotice, gesture, previewRef }} />
           <p className={`keys${keyHint ? ' on' : ''}`} aria-live="polite">
             Arrow keys move · space brushes · Esc lets go
           </p>

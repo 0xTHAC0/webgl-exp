@@ -55,7 +55,7 @@ function lockHintSeen() {
   return false
 }
 
-export function Controls({ phase, onPhase, tool, onTool, onSound }) {
+export function Controls({ phase, onPhase, tool, onTool, onSound, camera, onCamera }) {
   const [phaseHint, setPhaseHint] = useState(null) // index of the phase being described
   const [toolHint, setToolHint] = useState(false)
   const [soundOn, setSoundOn] = useState(true)
@@ -125,6 +125,31 @@ export function Controls({ phase, onPhase, tool, onTool, onSound }) {
     setSoundOn(soundWanted.current)
   }
 
+  // One button, three states: off, wind from movement, hand gestures. Clicking walks round them.
+  const cameraLive = camera.state === 'on'
+  const cameraBusy = camera.state === 'starting' || camera.state === 'loading'
+  const cycleCamera = () => {
+    const next = !cameraLive ? 'gestures' : camera.mode === 'gestures' ? 'motion' : false
+    onCamera(next)
+    clearTimeout(toolHintTimer.current)
+    setToolHint(true)
+    toolHintTimer.current = window.setTimeout(() => setToolHint(false), 2600)
+  }
+
+  const cameraHint = camera.state === 'denied'
+    ? 'Camera blocked · allow it in the address bar'
+    : camera.state === 'unavailable'
+      ? 'No camera here · needs localhost or https'
+      : camera.state === 'loading'
+        ? 'Loading the hand reader…'
+        : camera.state === 'starting'
+          ? 'Asking for the camera…'
+          : cameraLive && camera.mode === 'gestures'
+            ? 'Fingers change tool · fist stops time'
+            : cameraLive
+              ? 'Wave to raise a breeze · click for gestures'
+              : null
+
   const hintText = phaseHint === null
     ? ''
     : `${PHASES[phaseHint].name} · ${phase.locked && phase.index === phaseHint ? 'locked' : 'tap twice to lock'}`
@@ -161,7 +186,36 @@ export function Controls({ phase, onPhase, tool, onTool, onSound }) {
       </div>
 
       <div className="tool" role="group" aria-label="Tool">
-        <span className={`hint${toolHint ? ' on' : ''}`}>{TOOL_HINT[tool]}</span>
+        <span className={`hint${toolHint ? ' on' : ''}`}>{cameraHint ?? TOOL_HINT[tool]}</span>
+
+        {/* The camera, first in the row: it is the thing people most want to find and least expect to be there. */}
+        <button
+          type="button"
+          className={`scythe tool-camera${cameraLive ? ' live' : ''}`}
+          aria-label={cameraLive ? `Camera: ${camera.mode}` : 'Camera'}
+          aria-pressed={cameraLive}
+          disabled={cameraBusy || camera.state === 'unavailable'}
+          onClick={cycleCamera}
+          onPointerEnter={(e) => e.pointerType === 'mouse' && setToolHint(true)}
+          onPointerLeave={(e) => {
+            if (e.pointerType !== 'mouse') return
+            clearTimeout(toolHintTimer.current)
+            setToolHint(false)
+          }}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {cameraLive && camera.mode === 'gestures'
+              ? <path d="M7 11V6.5a1.5 1.5 0 0 1 3 0V11m0-1.5V5a1.5 1.5 0 0 1 3 0v4.5m0-1a1.5 1.5 0 0 1 3 0V13m0-1.5a1.5 1.5 0 0 1 3 0V16a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5v-4" />
+              : (
+                <>
+                  <path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h2L9 4h6l1.5 2h2A2.5 2.5 0 0 1 21 8.5v8A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5Z" />
+                  <circle cx="12" cy="12.5" r="3.2" />
+                </>
+              )}
+          </svg>
+        </button>
+        <span className="tool-divider" aria-hidden="true" />
+
         {TOOL_BUTTONS.map(({ name, label, icon }) => (
           <button
             key={name}

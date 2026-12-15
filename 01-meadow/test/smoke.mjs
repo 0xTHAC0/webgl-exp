@@ -141,30 +141,31 @@ const run = async () => {
 
   await second.close()
 
-  // Camera wind: opt in, confirm it starts, shows a preview and raises a breeze, then confirm switching it off
-  // actually releases the camera rather than just hiding the preview.
+  // Camera: it now starts itself, so the thing to check is that it did, that the preview shows what it sees,
+  // that the movement reaches the wind, and that the one button in the bar walks round its three states.
   const cam = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   const camErrors = []
   cam.on('pageerror', (e) => camErrors.push(String(e)))
   await cam.context().grantPermissions(['camera'], { origin: url.replace(/\/$/, '') })
+  // Block the gesture model so the run is deterministic and offline; the fallback to motion is what we assert.
+  await cam.route('**/cdn.jsdelivr.net/**', (r) => r.abort())
+  await cam.route('**/storage.googleapis.com/**', (r) => r.abort())
   await cam.goto(`${url.replace(/\/$/, '')}/?debug`, { waitUntil: 'load' })
   await cam.waitForSelector('main.meadow.live', { timeout: 15000 })
-  await cam.locator('.tuning-toggle').click()
-  await cam.locator('.tuning-camera-toggle').first().click()
-  await cam.waitForSelector('.tuning-camera-toggle[aria-pressed="true"]', { timeout: 15000 })
-  check('the camera starts when asked', true)
-  check('the camera preview shows what it sees', await cam.locator('.tuning-camera-preview video').count() === 1)
 
-  // The fake device plays a moving pattern, so the motion sampler should be reporting movement within a second.
+  await cam.waitForSelector('.tool-camera.live', { timeout: 20000 })
+  check('the camera starts itself', true)
+  check('an unreachable hand reader falls back to motion wind',
+    await cam.locator('.tool-camera[aria-label="Camera: motion"]').count() === 1)
+
   const feed = await cam.evaluate(async () => {
-    const video = document.querySelector('.tuning-camera-preview video')
     await new Promise((r) => setTimeout(r, 1200))
-    return { w: video?.videoWidth ?? 0, playing: !!video && !video.paused }
+    const video = document.querySelector('.camera-hud-preview video')
+    return { found: !!video, w: video?.videoWidth ?? 0, playing: !!video && !video.paused }
   })
-  check("the camera is delivering frames", feed.w > 0 && feed.playing, JSON.stringify(feed))
+  check('the camera is delivering frames', feed.w > 0 && feed.playing, JSON.stringify(feed))
 
-  // The point of the feature: movement has to reach the wind, not just the preview. The fake device plays a moving
-  // pattern, so the engine should report movement and a gust raised by it.
+  // The point of the feature: movement has to reach the wind. The fake device plays a moving pattern.
   const motion = await cam.evaluate(async () => {
     const peak = { energy: 0, gust: 0, present: false, driving: false }
     for (let i = 0; i < 40; i++) {
@@ -180,26 +181,19 @@ const run = async () => {
   check('the engine sees the movement', motion.present && motion.driving, JSON.stringify(motion))
   check('the movement raises a gust', motion.gust > 0.05,
     `gust ${motion.gust.toFixed(3)}, energy ${motion.energy.toFixed(3)}`)
-  check('the debug overlay reports the camera', (await cam.locator('.debug').textContent()).includes('camera'))
-
-  // Gestures need a model from a CDN. Reading real hands cannot be tested against a fake camera that plays a
-  // test pattern — the finger counting is unit tested instead — but what must hold here is that a CDN we cannot
-  // reach leaves the meadow working on motion alone rather than breaking the camera.
-  await cam.route('**/cdn.jsdelivr.net/**', (r) => r.abort())
-  await cam.route('**/storage.googleapis.com/**', (r) => r.abort())
-  await cam.locator('.tuning-camera-toggle').nth(1).click()
-  await cam.waitForTimeout(4000)
-  const note = await cam.locator('.tuning-note').textContent()
-  check('an unreachable model falls back to motion wind', /could not be loaded/i.test(note), note.slice(0, 70))
-  const stillWindy = await cam.evaluate(() => window.__meadow.stats().motion.on)
-  check('the camera keeps working after the fallback', stillWindy === true, String(stillWindy))
   check('the fallback is not an uncaught error', camErrors.length === 0, camErrors.join(' | '))
 
-  await cam.locator('.tuning-camera-toggle').first().click()
-  await cam.waitForTimeout(300)
-  const released = await cam.evaluate(() => document.querySelectorAll('.tuning-camera-preview').length === 0)
+  check('the preview is visible without opening anything',
+    await cam.locator('.camera-hud-preview video').count() === 1)
+  check('the debug overlay reports the camera', (await cam.locator('.debug').textContent()).includes('camera'))
+
+  // One button, walking round: motion -> off.
+  await cam.locator('.tool-camera').click()
+  await cam.waitForTimeout(400)
+  check('the button switches the camera off', await cam.locator('.tool-camera.live').count() === 0)
+  const released = await cam.evaluate(() => document.querySelectorAll('.camera-hud-preview video').length === 0)
   check('switching it off releases the camera', released)
-  check('camera wind raised no errors', camErrors.length === 0, camErrors.join(' | '))
+
   // Keyboard control, on the same ?debug page: the arrow keys have to move the engine's pointer, space has to
   // press it, and escape has to let go. This is the whole interaction for anyone not using a mouse.
   await cam.locator('.tuning-toggle').click() // close the panel so nothing in it has focus
@@ -244,7 +238,7 @@ const run = async () => {
   check('the poster is larger than the window', size.w > 1280, JSON.stringify(size))
 
   // Tools: each one has to be reachable, report itself to the engine, and put itself away on escape.
-  check('every tool has a button', await cam.locator('.tool button').count() === 3)
+  check('every tool has a button, plus the camera', await cam.locator('.tool button').count() === 4)
   for (const [selector, name] of [['.tool-scythe', 'scythe'], ['.tool-gust', 'gust'], ['.tool-water', 'water']]) {
     await cam.locator(selector).click()
     const picked = await cam.evaluate(() => window.__meadow.stats().tool.name)
@@ -265,7 +259,8 @@ const run = async () => {
   check('escape puts the tool away and the soak dries out', empty.name === 'hand' && empty.water < 0.01,
     JSON.stringify(empty))
 
-  await cam.locator('.tuning-toggle').click()
+  // The panel has been opened and closed above, so open it again before looking inside.
+  if (await cam.locator('.tuning-panel').count() === 0) await cam.locator('.tuning-toggle').click()
   check('the poster button is offered', await cam.locator('.tuning-poster').count() === 1)
   await cam.close()
 
