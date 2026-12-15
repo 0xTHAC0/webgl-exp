@@ -37,6 +37,9 @@ export function valueNoise(x, y, seed) {
 export const fbm = (x, y, seed) => valueNoise(x, y, seed) * 0.65 + valueNoise(x * 2.3, y * 2.3, seed + 7) * 0.35
 
 export function smoothstep(edge0, edge1, x) {
+  // Some callers pass edges computed from a lifetime or a phase span, either of which can collapse to zero width.
+  // Division would hand back NaN and poison whatever it feeds, so take the step's limit instead.
+  if (edge0 === edge1) return x < edge0 ? 0 : 1
   const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)))
   return t * t * (3 - 2 * t)
 }

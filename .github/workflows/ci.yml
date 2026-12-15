@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# One run per branch: a new push cancels the run still going for the old commit.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  meadow:
+    name: 01-meadow
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: 01-meadow
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: 01-meadow/package-lock.json
+
+      - run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      # The browser test needs a real Chromium; SwiftShader gives it a GL implementation on a runner with no GPU.
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Headless smoke test
+        run: node test/smoke.mjs
+
+      - name: Upload build output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meadow-dist
+          path: 01-meadow/dist
+          retention-days: 7
