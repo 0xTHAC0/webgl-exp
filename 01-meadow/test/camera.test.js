@@ -54,6 +54,27 @@ describe('createMotionTracker', () => {
     expect(tracker.feed(noisy, DT).present).toBe(false)
   })
 
+  // The test above only exercises the per-cell threshold: its changes are too faint for any cell to count, so a
+  // tracker with no count floor at all would still pass it. This one changes a handful of cells hard, which is
+  // what a hot pixel or a flickering lamp looks like, and pins the floor itself.
+  it('ignores a few cells changing hard, however far they change', () => {
+    const tracker = createMotionTracker()
+    const base = still()
+    tracker.feed(base, DT)
+    const sparkle = Float32Array.from(base)
+    for (let i = 0; i < 4; i++) sparkle[i * 137] = 1 // four cells, as far from 0.5 as they can go
+    expect(tracker.feed(sparkle, DT).present).toBe(false)
+  })
+
+  it('believes a change once enough cells are in on it', () => {
+    const tracker = createMotionTracker()
+    const base = still()
+    tracker.feed(base, DT)
+    const several = Float32Array.from(base)
+    for (let i = 0; i < 6; i++) several[i * 137] = 1 // the same change, two cells wider
+    expect(tracker.feed(several, DT).present).toBe(true)
+  })
+
   it('notices a blob appearing', () => {
     const tracker = createMotionTracker()
     tracker.feed(still(), DT)

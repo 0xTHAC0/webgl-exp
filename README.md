@@ -35,7 +35,7 @@ The seed, the season, a locked time of day and the blade settings ride in the qu
 
 ```
 cd 01-meadow
-npm test              # 296 unit tests
+npm test              # 301 unit tests
 npm run test:browser  # builds, then 59 checks in headless Chromium
 ```
 
@@ -53,7 +53,7 @@ Everything below is additive — the defaults are the meadow described in the ta
 
 | | What it adds |
 | --- | --- |
-| Tests and CI | 296 unit tests over the noise, shaders, URL state, camera, keyboard and gestures, plus 59 checks driving the built site in headless Chromium. A NaN in `smoothstep` came out of writing them |
+| Tests and CI | 301 unit tests over the noise, shaders, URL state, camera, keyboard and gestures, plus 59 checks driving the built site in headless Chromium |
 | Seeds and links | Any number or word grows a different meadow on the same terrain; the seed, season, locked phase and blade settings travel in the URL |
 | Seasons | Spring, summer, autumn and winter as a second axis beside the hour: a tint over the day's own, more or fewer flowers, and grass gone to straw from the tips down |
 | More tools | A gust that blows the grass flat and a watering can that brings mown ground back in seconds |

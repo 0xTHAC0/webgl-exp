@@ -1193,7 +1193,7 @@ npm test            unit tests (vitest)
 npm run test:browser  build, serve dist, drive headless Chromium
 ```
 
-**Unit tests** (`test/`, 296 across 6 files) cover the parts that are plain maths:
+**Unit tests** (`test/`, 301 across 6 files) cover the parts that are plain maths:
 
 | File | Covers |
 | --- | --- |
@@ -1205,7 +1205,7 @@ npm run test:browser  build, serve dist, drive headless Chromium
 | `keyboardPointer.test.js` | The cursor state machine |
 | `gestures.test.js` | `classifyHand` on synthetic hands, the smoother, and that no two gestures share an effect |
 
-A real bug came out of this: `smoothstep` returned NaN when its two edges were equal, which is reachable from `smoothstep(flight·0.75, flight, age)`.
+One hole came out of this: `smoothstep` returned NaN when its two edges were equal. Two call sites compute an edge from a lifetime and so could collapse to zero width — `smoothstep(flight·0.75, flight, age)` for petals and `smoothstep(0, life·0.85, age)` for clippings — but both loops `continue` on `life <= 0` before reaching them, so neither was reachable in the running meadow. The guard returns the step's limit rather than NaN, which makes the function safe to call with computed edges; it did not fix a live defect.
 
 **Browser smoke test** (`test/smoke.mjs`, 59 checks) builds the site, serves `dist` on an ephemeral port and drives headless Chromium — `--use-angle=metal` on macOS, SwiftShader on CI — with a fake camera device. It asserts no page errors, no shader compile or link failures and no unexpected 404s, then drives the real UI: sliders and presets, seeds and share links, the camera and its fallback when the CDN is unreachable, the keyboard cursor, each tool, the poster, the seasons, and the critters out by day and by night. Things that can't be eyeballed from a screenshot are checked through `stats()` instead.
 

@@ -67,6 +67,47 @@ describe('classifyHand', () => {
     expect(classifyHand(hand(['index', 'middle', 'ring', 'pinky'])).gesture).toBe('four')
   })
 
+  // The hands above are drawn with fingers either straight out or fully curled, which leaves a wide gap either
+  // side of the line and lets any threshold between about 0.9 and 1.3 pass. That gap is where the bug lived: a
+  // threshold set too low counts a half-curled finger as up, which is what made every fist read as "one". These
+  // place the tips at a chosen reach instead, so the line itself is pinned rather than the easy cases.
+  const handAtReach = (reach) => {
+    const points = hand([])
+    for (const [pip, tip] of [[6, 8], [10, 12], [14, 16], [18, 20]]) {
+      const wrist = points[0]
+      const dx = points[pip].x - wrist.x
+      const dy = points[pip].y - wrist.y
+      points[tip] = { x: wrist.x + dx * reach, y: wrist.y + dy * reach, z: 0 }
+    }
+    return points
+  }
+
+  it('measures the reach the hands are built to, so the cases below mean what they say', () => {
+    for (const reach of [1.05, 1.1, 1.3, 1.4]) {
+      const read = classifyHand(handAtReach(reach))
+      for (const finger of ['index', 'middle', 'ring', 'pinky']) {
+        expect(read.reach[finger], `${finger} at reach ${reach}`).toBeCloseTo(reach, 6)
+      }
+    }
+  })
+
+  it('does not count a half-curled finger as held up', () => {
+    // A finger bent at the knuckle still reaches past its own middle joint. It is not being held up.
+    for (const reach of [1.0, 1.05, 1.1]) {
+      const read = classifyHand(handAtReach(reach))
+      expect(read.gesture, `reach ${reach}`).toBe('fist')
+      expect(read.fingers, `reach ${reach}`).toBe(0)
+    }
+  })
+
+  it('counts a finger that is actually straight', () => {
+    for (const reach of [1.3, 1.4]) {
+      const read = classifyHand(handAtReach(reach))
+      expect(read.gesture, `reach ${reach}`).toBe('four')
+      expect(read.fingers, `reach ${reach}`).toBe(4)
+    }
+  })
+
   it('says which fingers are up, not just how many', () => {
     const read = classifyHand(hand(['index', 'pinky']))
     expect(read.extended.sort()).toEqual(['index', 'pinky'])
