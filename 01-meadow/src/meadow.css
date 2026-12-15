@@ -400,6 +400,89 @@ body:has(.meadow.framed) {
   margin-top: 8px;
 }
 
+/* Wind from the camera. */
+.tuning-camera {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #ffffff1f;
+}
+
+.tuning-camera-toggle {
+  width: 100%;
+  padding: 6px 8px;
+  color: inherit;
+  font: inherit;
+  background: #ffffff14;
+  border: 1px solid #ffffff1f;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.tuning-camera-toggle[aria-pressed='true'] {
+  color: #18300f;
+  background: #b8df7a;
+  border-color: transparent;
+}
+
+.tuning-camera-toggle:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.tuning-note {
+  margin-top: 6px;
+  font-size: 0.85em;
+  line-height: 1.35;
+  opacity: 0.68;
+}
+
+.tuning-camera-preview {
+  margin-top: 8px;
+  overflow: hidden;
+  line-height: 0;
+  border-radius: 7px;
+}
+
+.tuning-camera-preview video {
+  width: 100%;
+  /* mirrored to match the movement the meadow reacts to */
+  transform: scaleX(-1);
+}
+
+.tuning-camera-toggle:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* Engine readout, only with ?debug. */
+.debug {
+  position: absolute;
+  top: clamp(34px, 5vh, 56px);
+  left: clamp(34px, 5vw, 62px);
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  background: #08140adb;
+  border: 1px solid #ffffff26;
+  border-radius: 10px;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+.debug dl > div {
+  display: grid;
+  grid-template-columns: 78px auto;
+  gap: 10px;
+}
+
+.debug dt {
+  opacity: 0.6;
+}
+
+.debug dd {
+  font-variant-numeric: tabular-nums;
+}
+
 .article-link:focus-visible,
 .tuning-toggle:focus-visible,
 .tuning-reset:focus-visible,

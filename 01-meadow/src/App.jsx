@@ -2,12 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createMeadow } from './meadow/createMeadow'
 import { DEFAULT_BLADES, normaliseBlades, normaliseSeed } from './meadow/settings.js'
 import { randomSeed, readUrlState, syncUrl, toShareUrl } from './meadow/urlState.js'
+import { startMotionCamera } from './meadow/camera.js'
 import { watchFrameMask } from './meadow/frameMask'
 import { startCloudShadows } from './meadow/clouds'
 import { Controls } from './components/Controls'
 import { BladeTuning } from './components/BladeTuning'
+import { DebugOverlay } from './components/DebugOverlay'
 
 const BLADES_KEY = 'meadow-blades'
+
+// ?debug turns on the engine readout and puts the meadow on window.__meadow for poking at from a console.
+const DEBUG = typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug')
 
 // Where the first meadow comes from: a shared link wins, then whatever the last visit left behind, then the default.
 function initialState() {
@@ -34,6 +39,9 @@ export default function App() {
   const [mowing, setMowing] = useState(false)
   const [blades, setBlades] = useState(start.blades)
   const [seed, setSeed] = useState(start.seed)
+  const [cameraState, setCameraState] = useState('off') // 'off' | 'starting' | 'on' | 'denied' | 'unavailable'
+  const cameraRef = useRef(null)
+  const previewRef = useRef(null)
   const bladesRef = useRef(blades)
   bladesRef.current = blades
 
@@ -53,6 +61,7 @@ export default function App() {
     meadow.setBlades(bladesRef.current)
     // A link that names a time of day holds it there, so the shared meadow is the one that was shared.
     if (start.phase !== null) meadow.setPhase(start.phase, true)
+    if (DEBUG) window.__meadow = meadow
     setStatus('live')
     const stopClouds = startCloudShadows(cloudsRef.current, container)
     return () => {
@@ -60,6 +69,7 @@ export default function App() {
       stopMask()
       meadow.dispose()
       meadowRef.current = null
+      if (DEBUG) delete window.__meadow
     }
   }, [start])
 
@@ -88,6 +98,40 @@ export default function App() {
     setSeed(used ?? normaliseSeed(value))
   }, [])
   const onShuffle = useCallback(() => onSeed(randomSeed()), [onSeed])
+  const readStats = useCallback(() => meadowRef.current?.stats() ?? null, [])
+
+  // The camera is opt-in, off by default, and released the moment it is switched off or the page goes away.
+  const onCamera = useCallback(async (wanted) => {
+    if (!wanted) {
+      cameraRef.current?.stop()
+      cameraRef.current = null
+      meadowRef.current?.setMotion(null)
+      setCameraState('off')
+      return
+    }
+    if (!navigator.mediaDevices?.getUserMedia) return setCameraState('unavailable')
+    setCameraState('starting')
+    try {
+      cameraRef.current = await startMotionCamera((sample) => meadowRef.current?.setMotion(sample))
+      setCameraState('on')
+    } catch (error) {
+      cameraRef.current = null
+      setCameraState(error?.name === 'NotAllowedError' ? 'denied' : 'unavailable')
+    }
+  }, [])
+
+  // Show the viewer what the camera sees, so it is obvious what the meadow is reacting to.
+  useEffect(() => {
+    const host = previewRef.current
+    const video = cameraRef.current?.video
+    if (cameraState !== 'on' || !host || !video) return
+    host.appendChild(video)
+    return () => {
+      if (video.parentNode === host) host.removeChild(video)
+    }
+  }, [cameraState])
+
+  useEffect(() => () => cameraRef.current?.stop(), [])
 
   const shareUrl = toShareUrl({ seed, phase: phase.locked ? phase.index : null, blades })
 
@@ -126,7 +170,10 @@ export default function App() {
             onSeed={onSeed}
             onShuffle={onShuffle}
             shareUrl={shareUrl}
+            camera={{ state: cameraState, previewRef }}
+            onCamera={onCamera}
           />
+          {DEBUG && <DebugOverlay read={readStats} />}
         </>
       )}
     </main>

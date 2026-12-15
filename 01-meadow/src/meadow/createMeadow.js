@@ -1213,6 +1213,13 @@ export function createMeadow(container, canvas, options = {}) {
   let vortexAge = 0
   let lastInteraction = performance.now()
 
+  // Movement seen by the camera, in the same -0.5..0.5 the camera module reports. It only drives the meadow while
+  // nobody is using a real pointer, so a mouse always wins over a wave.
+  const motion = { on: false, x: 0, y: 0, energy: 0, dx: 0, dy: 0, present: false }
+  let motionGust = 0
+  let pointerEventAt = -100
+  const motionDriving = () => motion.on && performance.now() - pointerEventAt > 1200
+
   const readPointer = (event) => {
     const bounds = canvas.getBoundingClientRect()
     pointer.set(
@@ -1220,7 +1227,8 @@ export function createMeadow(container, canvas, options = {}) {
       (0.5 - (event.clientY - bounds.top) / bounds.height) * viewH,
     )
     touchInput = event.pointerType !== 'mouse'
-    lastInteraction = performance.now()
+    pointerEventAt = performance.now()
+    lastInteraction = pointerEventAt
   }
   const onMove = (event) => {
     readPointer(event)
@@ -1352,6 +1360,20 @@ export function createMeadow(container, canvas, options = {}) {
     const bands = kind === 'blow' ? 0.12 : 1
     if (stilled) strength = 0.18
     strength *= 1 - 0.84 * nightCalm
+    // A wave at the camera raises a gust of its own, on top of whatever the weather is doing, and leans the wind
+    // the way the hand went. It builds fast and falls away slowly, so the field keeps moving after you stop.
+    if (motionDriving()) {
+      const want = motion.present ? Math.min(1, motion.energy * 1.4) : 0
+      motionGust += (want - motionGust) * (1 - Math.exp(-dt * (want > motionGust ? 4.5 : 0.7)))
+      const travel = Math.hypot(motion.dx, motion.dy)
+      if (motion.present && travel > 0.35) {
+        windHeading += wrapAngle(Math.atan2(motion.dy, motion.dx) - windHeading) * (1 - Math.exp(-dt * 2.2 * motionGust))
+      }
+      strength = Math.min(1.7, strength + motionGust * 1.05)
+    } else if (motionGust > 1e-3) {
+      motionGust += (0 - motionGust) * (1 - Math.exp(-dt * 0.7))
+      strength = Math.min(1.7, strength + motionGust * 1.05)
+    }
     air.strength += (strength - air.strength) * (1 - Math.exp(-dt * (stilled ? 2.5 : 0.9)))
     air.bands += (bands - air.bands) * (1 - Math.exp(-dt * 0.7))
     windAngle += wrapAngle(windHeading - windAngle) * (1 - Math.exp(-dt * 0.6))
@@ -1399,6 +1421,17 @@ export function createMeadow(container, canvas, options = {}) {
   }
 
   function updateInteraction(dt, now) {
+    // A hand over the camera stands in for a finger on the grass: same brush, same petals, same startled critters.
+    if (motionDriving()) {
+      if (motion.present) {
+        if (!pointerIn) pointerReset = true
+        pointerIn = true
+        pointer.set(motion.x * viewW, motion.y * viewH)
+        lastInteraction = performance.now()
+      } else {
+        pointerIn = false
+      }
+    }
     if (pointerReset) {
       lastPointer.copy(pointer)
       pointerVel.set(0, 0)
@@ -1712,6 +1745,50 @@ export function createMeadow(container, canvas, options = {}) {
       toolOn = on
       resetBlade = true
       lastInteraction = performance.now()
+    },
+    /**
+     * A snapshot of what the engine is doing right now, for the debug overlay and the tests. Read-only, and every
+     * number here is one the engine was already keeping, so asking costs nothing.
+     */
+    stats: () => ({
+      seed,
+      fps: frameMs > 0 ? 1000 / frameMs : 0,
+      frameMs,
+      pixelRatio,
+      blades: grassGeometry ? grassGeometry.instanceCount : 0,
+      bladesPlaced: grassPlaced,
+      flowers: flowerCount,
+      critters: critters.length,
+      petals: petalCap,
+      qualitySteps,
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      wind: { angle: windAngle, strength: air.strength, bands: air.bands, gust: heard.level },
+      motion: { on: motion.on, driving: motionDriving(), present: motion.present, energy: motion.energy, gust: motionGust },
+      phase: { position: dayPosition, index: reportedPhase, locked: phaseLocked, night: phase.night },
+      tool: { on: toolOn, vortex },
+      view: { w: viewW, h: viewH },
+    }),
+    /**
+     * Feed the meadow movement seen by the camera (see camera.js), or null to stop listening to it.
+     * A sample is { x, y, present, energy, dx, dy }, with x and y in -0.5..0.5 across the view.
+     * Movement only drives the meadow while no real pointer is in use, so a mouse always wins.
+     */
+    setMotion(sample) {
+      if (!sample) {
+        motion.on = false
+        motion.present = false
+        if (!pointerIn) return
+        pointerIn = false
+        return
+      }
+      motion.on = true
+      motion.x = sample.x
+      motion.y = sample.y
+      motion.energy = sample.energy
+      motion.dx = sample.dx
+      motion.dy = sample.dy
+      motion.present = sample.present
     },
     // Grow a different meadow. Accepts a number or a word; returns the seed actually used.
     setSeed(value) {

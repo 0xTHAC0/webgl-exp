@@ -46,7 +46,10 @@ const run = async () => {
   const gpuArgs = process.platform === 'darwin'
     ? ['--use-angle=metal', '--ignore-gpu-blocklist']
     : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
-  const browser = await chromium.launch({ args: gpuArgs })
+  // A fake camera that plays a moving test pattern, so the camera wind can be exercised without a real one.
+  const browser = await chromium.launch({
+    args: [...gpuArgs, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  })
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 })
 
   const errors = []
@@ -137,6 +140,54 @@ const run = async () => {
   check('a shared word seed resolves to a number', /^\d+$/.test(String(sharedSeed)), String(sharedSeed))
 
   await second.close()
+
+  // Camera wind: opt in, confirm it starts, shows a preview and raises a breeze, then confirm switching it off
+  // actually releases the camera rather than just hiding the preview.
+  const cam = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  const camErrors = []
+  cam.on('pageerror', (e) => camErrors.push(String(e)))
+  await cam.context().grantPermissions(['camera'], { origin: url.replace(/\/$/, '') })
+  await cam.goto(`${url.replace(/\/$/, '')}/?debug`, { waitUntil: 'load' })
+  await cam.waitForSelector('main.meadow.live', { timeout: 15000 })
+  await cam.locator('.tuning-toggle').click()
+  await cam.locator('.tuning-camera-toggle').click()
+  await cam.waitForSelector('.tuning-camera-toggle[aria-pressed="true"]', { timeout: 15000 })
+  check('the camera starts when asked', true)
+  check('the camera preview shows what it sees', await cam.locator('.tuning-camera-preview video').count() === 1)
+
+  // The fake device plays a moving pattern, so the motion sampler should be reporting movement within a second.
+  const feed = await cam.evaluate(async () => {
+    const video = document.querySelector('.tuning-camera-preview video')
+    await new Promise((r) => setTimeout(r, 1200))
+    return { w: video?.videoWidth ?? 0, playing: !!video && !video.paused }
+  })
+  check("the camera is delivering frames", feed.w > 0 && feed.playing, JSON.stringify(feed))
+
+  // The point of the feature: movement has to reach the wind, not just the preview. The fake device plays a moving
+  // pattern, so the engine should report movement and a gust raised by it.
+  const motion = await cam.evaluate(async () => {
+    const peak = { energy: 0, gust: 0, present: false, driving: false }
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 100))
+      const m = window.__meadow.stats().motion
+      peak.energy = Math.max(peak.energy, m.energy)
+      peak.gust = Math.max(peak.gust, m.gust)
+      peak.present ||= m.present
+      peak.driving ||= m.driving
+    }
+    return peak
+  })
+  check('the engine sees the movement', motion.present && motion.driving, JSON.stringify(motion))
+  check('the movement raises a gust', motion.gust > 0.05,
+    `gust ${motion.gust.toFixed(3)}, energy ${motion.energy.toFixed(3)}`)
+  check('the debug overlay reports the camera', (await cam.locator('.debug').textContent()).includes('camera'))
+
+  await cam.locator('.tuning-camera-toggle').click()
+  await cam.waitForTimeout(300)
+  const released = await cam.evaluate(() => document.querySelectorAll('.tuning-camera-preview').length === 0)
+  check('switching it off releases the camera', released)
+  check('camera wind raised no errors', camErrors.length === 0, camErrors.join(' | '))
+  await cam.close()
 
   // An arbitrary seed has to grow a meadow that is actually drawn — the layout loop can place nothing at all if a
   // seed interacts badly with the frame mask, and that failure is invisible to every check above.

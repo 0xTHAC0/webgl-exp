@@ -16,11 +16,21 @@ const PRESETS = [
   ['wheat', 'Wheat'],
 ]
 
+const CAMERA_LABEL = {
+  off: 'Wind from the camera',
+  starting: 'Asking for the camera…',
+  on: 'Camera wind is on',
+  denied: 'Wind from the camera',
+  unavailable: 'Camera unavailable',
+}
+
 // Two settings are "the same blade" when every slider sits within half a step of the other's.
 const sameBlade = (a, b) => Object.keys(DEFAULT_BLADES)
   .every((key) => Math.abs((a?.[key] ?? 0) - (b?.[key] ?? 0)) < BLADE_LIMITS[key][2] / 2)
 
-export function BladeTuning({ settings, onChange, onReset, seed, onSeed, onShuffle, shareUrl }) {
+export function BladeTuning({
+  settings, onChange, onReset, seed, onSeed, onShuffle, shareUrl, camera, onCamera,
+}) {
   const [open, setOpen] = useState(false)
   const [draftSeed, setDraftSeed] = useState('')
   const [copied, setCopied] = useState(false)
@@ -100,6 +110,28 @@ export function BladeTuning({ settings, onChange, onReset, seed, onSeed, onShuff
           <button type="button" className="tuning-share" onClick={copyLink}>
             {copied ? 'Link copied' : 'Copy link to this meadow'}
           </button>
+
+          <div className="tuning-camera">
+            <button
+              type="button"
+              className="tuning-camera-toggle"
+              aria-pressed={camera.state === 'on'}
+              disabled={camera.state === 'starting' || camera.state === 'unavailable'}
+              onClick={() => onCamera(camera.state !== 'on')}
+            >
+              {CAMERA_LABEL[camera.state]}
+            </button>
+            <p className="tuning-note">
+              {camera.state === 'on'
+                ? 'Wave a hand at the camera to raise a breeze. The picture stays on this device.'
+                : camera.state === 'denied'
+                  ? 'Camera permission was refused. Allow it in the address bar to try again.'
+                  : camera.state === 'unavailable'
+                    ? 'No camera is available in this browser.'
+                    : 'Uses movement only. Nothing is recorded, stored or sent anywhere.'}
+            </p>
+            {camera.state === 'on' && <div ref={camera.previewRef} className="tuning-camera-preview" />}
+          </div>
         </section>
       )}
     </div>
