@@ -29,6 +29,10 @@ export const BLADE_PRESETS = {
   wheat: { width: 1.4, fullness: 4.2, tipTaper: 0.62, curl: 0.3, brightness: 1.22 },
 }
 
+// What the pointer can be holding. 'hand' brushes, 'scythe' mows, 'gust' blows the grass flat, 'water' makes cut
+// ground grow back in seconds instead of the best part of a minute.
+export const TOOLS = ['hand', 'scythe', 'gust', 'water']
+
 // The seed the meadow ships with. Every plant's position, height, tone and tilt comes out of this one number, so
 // the same seed always grows the same meadow and a different one grows a different meadow on the same terrain.
 export const DEFAULT_SEED = 20261116

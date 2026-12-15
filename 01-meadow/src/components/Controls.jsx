@@ -3,6 +3,49 @@ import { PHASES } from '../meadow/settings.js'
 
 const LOCK_HINT_KEY = 'meadow-lock-hint'
 
+// Everything but the hand, which is what you have when no tool is picked up.
+const TOOL_BUTTONS = [
+  {
+    name: 'scythe',
+    label: 'Scythe',
+    icon: (
+      <>
+        <path d="M3 21 C6 18 18 12 20 4" />
+        <path d="M20 4 C16 6 12 10 14 14" />
+        <path d="M14 14 C10 16 6 18 3 21" />
+      </>
+    ),
+  },
+  {
+    name: 'gust',
+    label: 'Gust',
+    icon: (
+      <>
+        <path d="M3 8h11a3 3 0 1 0-3-3" />
+        <path d="M3 13h15a3 3 0 1 1-3 3" />
+        <path d="M3 18h7" />
+      </>
+    ),
+  },
+  {
+    name: 'water',
+    label: 'Watering can',
+    icon: (
+      <>
+        <path d="M12 3c3 4 5 6.2 5 8.6A5 5 0 0 1 7 11.6C7 9.2 9 7 12 3Z" />
+        <path d="M9.5 20.5c1.6-1.2 3.4-1.2 5 0" />
+      </>
+    ),
+  },
+]
+
+const TOOL_HINT = {
+  hand: 'Pick a tool · Esc to put it away',
+  scythe: 'Sweep to mow · Esc to put it away',
+  gust: 'Sweep to blow the grass flat · Esc to put it away',
+  water: 'Hold over stubble to grow it back · Esc to put it away',
+}
+
 // The first time someone picks a phase, tell them it can be locked; after that, only on a double tap.
 function lockHintSeen() {
   try {
@@ -12,7 +55,7 @@ function lockHintSeen() {
   return false
 }
 
-export function Controls({ phase, onPhase, mowing, onTool, onSound }) {
+export function Controls({ phase, onPhase, tool, onTool, onSound }) {
   const [phaseHint, setPhaseHint] = useState(null) // index of the phase being described
   const [toolHint, setToolHint] = useState(false)
   const [soundOn, setSoundOn] = useState(true)
@@ -41,16 +84,16 @@ export function Controls({ phase, onPhase, mowing, onTool, onSound }) {
     else if (!lockHintSeen()) showPhaseHint(index, 2600)
   }
 
-  const setTool = (on) => {
-    onTool(on)
+  const setTool = (next) => {
+    onTool(next)
     clearTimeout(toolHintTimer.current)
-    setToolHint(on)
-    if (on) toolHintTimer.current = window.setTimeout(() => setToolHint(false), 1800)
+    setToolHint(next !== 'hand')
+    if (next !== 'hand') toolHintTimer.current = window.setTimeout(() => setToolHint(false), 1800)
   }
 
   useEffect(() => {
     const onKey = (event) => {
-      if (event.key === 'Escape' && mowing) setTool(false)
+      if (event.key === 'Escape' && tool !== 'hand') setTool('hand')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -117,27 +160,28 @@ export function Controls({ phase, onPhase, mowing, onTool, onSound }) {
         )}
       </div>
 
-      <div className="tool">
-        <span className={`hint${toolHint ? ' on' : ''}`}>Sweep to mow · Esc to put it away</span>
-        <button
-          type="button"
-          className="scythe"
-          aria-label="Scythe"
-          aria-pressed={mowing}
-          onClick={() => setTool(!mowing)}
-          onPointerEnter={(e) => e.pointerType === 'mouse' && setToolHint(true)}
-          onPointerLeave={(e) => {
-            if (e.pointerType !== 'mouse') return
-            clearTimeout(toolHintTimer.current)
-            setToolHint(false)
-          }}
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-            <path d="M3 21 C6 18 18 12 20 4" />
-            <path d="M20 4 C16 6 12 10 14 14" />
-            <path d="M14 14 C10 16 6 18 3 21" />
-          </svg>
-        </button>
+      <div className="tool" role="group" aria-label="Tool">
+        <span className={`hint${toolHint ? ' on' : ''}`}>{TOOL_HINT[tool]}</span>
+        {TOOL_BUTTONS.map(({ name, label, icon }) => (
+          <button
+            key={name}
+            type="button"
+            className={`scythe tool-${name}`}
+            aria-label={label}
+            aria-pressed={tool === name}
+            onClick={() => setTool(tool === name ? 'hand' : name)}
+            onPointerEnter={(e) => e.pointerType === 'mouse' && setToolHint(true)}
+            onPointerLeave={(e) => {
+              if (e.pointerType !== 'mouse') return
+              clearTimeout(toolHintTimer.current)
+              setToolHint(false)
+            }}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {icon}
+            </svg>
+          </button>
+        ))}
       </div>
     </>
   )

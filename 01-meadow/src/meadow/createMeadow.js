@@ -41,7 +41,7 @@ import * as GLSL from './shaders.js'
 import { fbm, seededRandom, simplex, smoothstep, valueNoise } from './noise.js'
 import { createMeadowAudio } from './audio.js'
 import {
-  BLADE_LIMITS, BLADE_PRESETS, DEFAULT_BLADES, DEFAULT_SEED, PHASES, normaliseBlades, normaliseSeed,
+  BLADE_LIMITS, BLADE_PRESETS, DEFAULT_BLADES, DEFAULT_SEED, PHASES, TOOLS, normaliseBlades, normaliseSeed,
 } from './settings.js'
 
 const PX_PER_UNIT = 100
@@ -83,7 +83,7 @@ const PETAL_COLOURS = [
 ]
 
 // Re-exported so callers can keep importing the meadow's settings from here.
-export { PHASES, DEFAULT_BLADES, DEFAULT_SEED, BLADE_LIMITS, BLADE_PRESETS, normaliseSeed, normaliseBlades }
+export { PHASES, DEFAULT_BLADES, DEFAULT_SEED, BLADE_LIMITS, BLADE_PRESETS, TOOLS, normaliseSeed, normaliseBlades }
 
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 
@@ -212,6 +212,7 @@ export function createMeadow(container, canvas, options = {}) {
     uSize: { value: SCYTHE_SIZE },
     uOn: { value: 0 },
     uDt: { value: 1 / 60 },
+    uWater: { value: new Vector4() },
   }
   const cutPass = fieldPass(GLSL.CUT_FRAG, cutUniforms)
 
@@ -832,9 +833,15 @@ export function createMeadow(container, canvas, options = {}) {
     clipFxAttribute.needsUpdate = true
   }
 
-  // ---------------------------------------------------------------------------------------------- the scythe
+  // ---------------------------------------------------------------------------------------------- tools
 
-  let toolOn = false
+  // What the pointer is holding. 'hand' brushes the grass, 'scythe' mows it, 'gust' blows a wind from wherever it
+  // is, and 'water' makes cut ground grow back in seconds. Gust and water need no new render pass: they write into
+  // the push and cut fields that the pointer and the scythe already drive.
+  let tool = 'hand'
+  let toolOn = false // the scythe in particular, which several places below ask about by name
+  let lastGustAt = -100
+  let waterAmount = 0
   const bladePos = new Vector2()
   const lastBladePos = new Vector2()
   let bladeAngle = SCYTHE_REST_ANGLE
@@ -1481,9 +1488,23 @@ export function createMeadow(container, canvas, options = {}) {
     pushUniforms.uA.value.copy(lastPointer)
     pushUniforms.uB.value.copy(pointer)
     pushUniforms.uVel.value.copy(pointerVel)
-    pushUniforms.uStrength.value = brush * (toolOn ? 0.5 : 1)
+    // The gust tool widens the push and leans on it hard, so the pointer blows the grass flat instead of parting
+    // it; it reuses the push field exactly as the hand does, with a bigger radius and more weight behind it.
+    const gusting = tool === 'gust' && pointerIn
+    pushUniforms.uRadius.value += ((gusting ? 2.4 : 0.95) - pushUniforms.uRadius.value) * (1 - Math.exp(-dt * 6))
+    pushUniforms.uStrength.value = brush * (toolOn ? 0.5 : gusting ? 2.6 : 1)
     pushUniforms.uDt.value = dt
     lastPointer.copy(pointer)
+    if (gusting && pointerDown && now - lastGustAt > 0.45) {
+      lastGustAt = now
+      burst(2.6, 0.85, 5)
+      audio?.puff()
+    }
+
+    // Watering: cut ground soaks and comes back in seconds rather than the best part of a minute.
+    const watering = tool === 'water' && pointerIn
+    waterAmount += ((watering ? (pointerDown ? 1 : 0.45) : 0) - waterAmount) * (1 - Math.exp(-dt * 7))
+    cutUniforms.uWater.value.set(pointer.x, pointer.y, 0.85, waterAmount < 0.01 ? 0 : waterAmount)
 
     // The scythe: held a little above a finger so it can be seen. It swings on a spring towards its side's rest
     // angle plus however far into a stroke it is, and cuts only while sweeping forward along its own edge.
@@ -1757,13 +1778,23 @@ export function createMeadow(container, canvas, options = {}) {
       lastInteraction = performance.now()
       options.onPhase?.(index, phaseLocked)
     },
-    // Take up or put down the scythe.
-    setTool(on) {
-      if (on && !toolOn) audio?.draw()
-      toolOn = on
+    /**
+     * Pick up a tool: one of TOOLS — 'hand', 'scythe', 'gust' or 'water'. `true` and `false` still mean the
+     * scythe and the hand, so the older call still works.
+     */
+    setTool(next) {
+      const wanted = next === true ? 'scythe' : next === false ? 'hand' : next
+      if (!TOOLS.includes(wanted)) return tool
+      if (wanted === 'scythe' && tool !== 'scythe') audio?.draw()
+      tool = wanted
+      toolOn = tool === 'scythe'
+      // The gust's wider push and the water's soak both ease back on their own in updateInteraction, rather than
+      // being cut off here: a watered patch drying out over a moment looks right, and a snap does not.
       resetBlade = true
       lastInteraction = performance.now()
+      return tool
     },
+    getTool: () => tool,
     /**
      * A snapshot of what the engine is doing right now, for the debug overlay and the tests. Read-only, and every
      * number here is one the engine was already keeping, so asking costs nothing.
@@ -1785,7 +1816,7 @@ export function createMeadow(container, canvas, options = {}) {
       motion: { on: motion.on, driving: motionDriving(), present: motion.present, energy: motion.energy, gust: motionGust },
       keyboard: { on: keyCursor.on, driving: keyDriving(), down: keyCursor.down, x: keyCursor.x, y: keyCursor.y },
       phase: { position: dayPosition, index: reportedPhase, locked: phaseLocked, night: phase.night },
-      tool: { on: toolOn, vortex },
+      tool: { name: tool, on: toolOn, vortex, water: waterAmount },
       view: { w: viewW, h: viewH },
     }),
     /**

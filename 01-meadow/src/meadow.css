@@ -111,6 +111,7 @@ body:has(.meadow.framed) {
 
 .tool {
   left: clamp(34px, 5vw, 62px);
+  gap: 2px;
   padding: 4px;
 }
 

@@ -230,6 +230,28 @@ const run = async () => {
   }), poster)
   check('the poster is larger than the window', size.w > 1280, JSON.stringify(size))
 
+  // Tools: each one has to be reachable, report itself to the engine, and put itself away on escape.
+  check('every tool has a button', await cam.locator('.tool button').count() === 3)
+  for (const [selector, name] of [['.tool-scythe', 'scythe'], ['.tool-gust', 'gust'], ['.tool-water', 'water']]) {
+    await cam.locator(selector).click()
+    const picked = await cam.evaluate(() => window.__meadow.stats().tool.name)
+    check(`picking up the ${name}`, picked === name, picked)
+  }
+
+  // The watering can has to actually reach the cut field, not just light its button up.
+  await cam.mouse.move(600, 400)
+  await cam.mouse.down()
+  await cam.waitForTimeout(500)
+  const soaking = await cam.evaluate(() => window.__meadow.stats().tool.water)
+  await cam.mouse.up()
+  check('watering reaches the field', soaking > 0.3, `water ${soaking.toFixed(2)}`)
+
+  await cam.keyboard.press('Escape')
+  await cam.waitForTimeout(900) // the soak eases away rather than snapping off
+  const empty = await cam.evaluate(() => window.__meadow.stats().tool)
+  check('escape puts the tool away and the soak dries out', empty.name === 'hand' && empty.water < 0.01,
+    JSON.stringify(empty))
+
   await cam.locator('.tuning-toggle').click()
   check('the poster button is offered', await cam.locator('.tuning-poster').count() === 1)
   await cam.close()

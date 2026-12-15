@@ -37,7 +37,7 @@ export default function App() {
   const start = useMemo(initialState, [])
   const [status, setStatus] = useState('loading') // 'loading' | 'live' | 'static'
   const [phase, setPhase] = useState({ index: start.phase ?? 1, locked: start.phase !== null })
-  const [mowing, setMowing] = useState(false)
+  const [tool, setTool] = useState('hand')
   const [blades, setBlades] = useState(start.blades)
   const [seed, setSeed] = useState(start.seed)
   const [cameraState, setCameraState] = useState('off') // 'off' | 'starting' | 'on' | 'denied' | 'unavailable'
@@ -89,9 +89,8 @@ export default function App() {
     syncUrl({ seed, phase: phase.locked ? phase.index : null, blades })
   }, [seed, phase, blades])
 
-  const onTool = useCallback((on) => {
-    meadowRef.current?.setTool(on)
-    setMowing(on)
+  const onTool = useCallback((next) => {
+    setTool(meadowRef.current?.setTool(next) ?? 'hand')
   }, [])
   const onPhase = useCallback((index, lock) => meadowRef.current?.setPhase(index, lock), [])
   const onSound = useCallback((on) => meadowRef.current?.setSound(on) ?? false, [])
@@ -158,7 +157,7 @@ export default function App() {
 
   const shareUrl = toShareUrl({ seed, phase: phase.locked ? phase.index : null, blades })
 
-  const className = ['meadow', 'framed', status === 'live' && 'live', status === 'static' && 'static', mowing && 'mowing']
+  const className = ['meadow', 'framed', status === 'live' && 'live', status === 'static' && 'static', tool === 'scythe' && 'mowing']
     .filter(Boolean)
     .join(' ')
 
@@ -181,7 +180,7 @@ export default function App() {
           <Controls
             phase={phase}
             onPhase={onPhase}
-            mowing={mowing}
+            tool={tool}
             onTool={onTool}
             onSound={onSound}
           />

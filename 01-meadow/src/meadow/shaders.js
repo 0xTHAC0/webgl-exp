@@ -601,6 +601,7 @@ uniform vec3 uPoseB;  // and now
 uniform float uSize;
 uniform float uOn;
 uniform float uDt;
+uniform vec4 uWater; // where it is being watered.xy, the radius, and how hard, 0 when not
 varying vec2 vUv;
 ${SCYTHE_SHAPE}
 void main() {
@@ -609,6 +610,12 @@ void main() {
   float cut = s.r;
   float wait = max(0.0, s.g - uDt);
   if (wait <= 0.0) cut = max(0.0, cut - uDt * (0.006 + 0.085 * cut));
+  // Watering: the stubble skips its long wait and grows back in seconds instead of the best part of a minute.
+  if (uWater.w > 0.0) {
+    float soaked = smoothstep(1.0, 0.15, length(p - uWater.xy) / max(1e-4, uWater.z)) * uWater.w;
+    wait = max(0.0, wait - uDt * 14.0 * soaked);
+    if (wait <= 0.0) cut = max(0.0, cut - uDt * 0.85 * soaked);
+  }
   if (uOn > 0.5) {
     float f = 0.0;
     for (int i = 0; i < 8; i++) {
