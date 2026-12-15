@@ -265,14 +265,32 @@ body:has(.meadow.framed) {
   display: flex;
 }
 
+.article-link {
+  position: absolute;
+  top: clamp(34px, 5vh, 56px);
+  left: clamp(34px, 5vw, 62px);
+  color: white;
+  font-size: 11px;
+  text-decoration: none;
+}
+
+.article-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.article-link,
 .tuning-toggle {
   padding: 7px 11px;
-  color: inherit;
-  font: inherit;
   background: #08140ab8;
   border: 1px solid #ffffff2e;
   border-radius: 999px;
   cursor: pointer;
+}
+
+.tuning-toggle {
+  color: inherit;
+  font: inherit;
 }
 
 .tuning-toggle[aria-expanded='true'] {
@@ -316,6 +334,7 @@ body:has(.meadow.framed) {
   cursor: pointer;
 }
 
+.article-link:focus-visible,
 .tuning-toggle:focus-visible,
 .tuning-reset:focus-visible {
   outline: 2px solid #fff;

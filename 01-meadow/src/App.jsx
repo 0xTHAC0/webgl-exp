@@ -61,6 +61,15 @@ export default function App() {
       <div ref={fallbackRef} className="fallback" />
       <canvas ref={canvasRef} />
       <div ref={cloudsRef} className="clouds" />
+      <a
+        className="article-link"
+        href="https://0xthac0.github.io/writing/a-grass-blade-in-a-tuft"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Read how Meadow works (opens in a new tab)"
+      >
+        How it works <span aria-hidden="true">↗</span>
+      </a>
       {status === 'live' && (
         <>
           <Controls
