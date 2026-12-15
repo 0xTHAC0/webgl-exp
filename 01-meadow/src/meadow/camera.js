@@ -5,8 +5,9 @@
 // which way it is going — which the engine feeds into the same wind and push fields a pointer drives. No model, no
 // network, no dependency: the picture never leaves the page and is never stored.
 //
-// Deliberately motion, not hands. A hand tracker would need a model download and would still only answer the same
-// question this does, less robustly in a dim room.
+// This is the floor the camera always has. Reading hands (gestures.js) needs a model fetched over the network and
+// a hand actually in frame; movement needs neither, so it is what the camera falls back to when the landmarker
+// cannot be loaded, and what drives the wind whenever no hand is being read.
 
 export const GRID_W = 48 // the thumbnail every frame is shrunk to; small enough that the comparison is trivial
 export const GRID_H = 36
