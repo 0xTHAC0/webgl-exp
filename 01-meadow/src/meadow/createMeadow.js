@@ -1220,6 +1220,10 @@ export function createMeadow(container, canvas, options = {}) {
   let pointerEventAt = -100
   const motionDriving = () => motion.on && performance.now() - pointerEventAt > 1200
 
+  // The arrow-key cursor, in the same -0.5..0.5. It outranks the camera, and a real pointer outranks both.
+  const keyCursor = { on: false, x: 0, y: 0, down: false }
+  const keyDriving = () => keyCursor.on && performance.now() - pointerEventAt > 400
+
   const readPointer = (event) => {
     const bounds = canvas.getBoundingClientRect()
     pointer.set(
@@ -1421,8 +1425,22 @@ export function createMeadow(container, canvas, options = {}) {
   }
 
   function updateInteraction(dt, now) {
-    // A hand over the camera stands in for a finger on the grass: same brush, same petals, same startled critters.
-    if (motionDriving()) {
+    // The arrow-key cursor is a finger too, down to holding space to press and hold for a vortex.
+    if (keyDriving()) {
+      if (!pointerIn) pointerReset = true
+      pointerIn = true
+      pointer.set(keyCursor.x * viewW, keyCursor.y * viewH)
+      lastInteraction = performance.now()
+      if (keyCursor.down && !pointerDown) {
+        pointerDown = true
+        holdTime = 0
+        holdAnchor.copy(pointer)
+        downAt.copy(pointer)
+        downTime = performance.now()
+      } else if (!keyCursor.down && pointerDown) {
+        onRelease()
+      }
+    } else if (motionDriving()) {
       if (motion.present) {
         if (!pointerIn) pointerReset = true
         pointerIn = true
@@ -1765,10 +1783,28 @@ export function createMeadow(container, canvas, options = {}) {
       triangles: renderer.info.render.triangles,
       wind: { angle: windAngle, strength: air.strength, bands: air.bands, gust: heard.level },
       motion: { on: motion.on, driving: motionDriving(), present: motion.present, energy: motion.energy, gust: motionGust },
+      keyboard: { on: keyCursor.on, driving: keyDriving(), down: keyCursor.down, x: keyCursor.x, y: keyCursor.y },
       phase: { position: dayPosition, index: reportedPhase, locked: phaseLocked, night: phase.night },
       tool: { on: toolOn, vortex },
       view: { w: viewW, h: viewH },
     }),
+    /**
+     * Drive the meadow from the arrow-key cursor (see keyboardPointer.js), or null when the keyboard lets go.
+     * A sample is { x, y, down }, with x and y in -0.5..0.5 across the view.
+     */
+    setKeyPointer(sample) {
+      if (!sample) {
+        keyCursor.on = false
+        keyCursor.down = false
+        if (pointerDown) onRelease()
+        pointerIn = false
+        return
+      }
+      keyCursor.on = true
+      keyCursor.x = sample.x
+      keyCursor.y = sample.y
+      keyCursor.down = sample.down
+    },
     /**
      * Feed the meadow movement seen by the camera (see camera.js), or null to stop listening to it.
      * A sample is { x, y, present, energy, dx, dy }, with x and y in -0.5..0.5 across the view.

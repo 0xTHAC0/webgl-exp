@@ -3,6 +3,7 @@ import { createMeadow } from './meadow/createMeadow'
 import { DEFAULT_BLADES, normaliseBlades, normaliseSeed } from './meadow/settings.js'
 import { randomSeed, readUrlState, syncUrl, toShareUrl } from './meadow/urlState.js'
 import { startMotionCamera } from './meadow/camera.js'
+import { startKeyboardPointer } from './meadow/keyboardPointer.js'
 import { watchFrameMask } from './meadow/frameMask'
 import { startCloudShadows } from './meadow/clouds'
 import { Controls } from './components/Controls'
@@ -40,6 +41,7 @@ export default function App() {
   const [blades, setBlades] = useState(start.blades)
   const [seed, setSeed] = useState(start.seed)
   const [cameraState, setCameraState] = useState('off') // 'off' | 'starting' | 'on' | 'denied' | 'unavailable'
+  const [keyHint, setKeyHint] = useState(false)
   const cameraRef = useRef(null)
   const previewRef = useRef(null)
   const bladesRef = useRef(blades)
@@ -133,6 +135,15 @@ export default function App() {
 
   useEffect(() => () => cameraRef.current?.stop(), [])
 
+  // Arrow keys brush and mow, for anyone not using a pointer. The hint appears the first time a key moves it.
+  useEffect(() => {
+    if (status !== 'live') return
+    return startKeyboardPointer((sample) => {
+      meadowRef.current?.setKeyPointer(sample)
+      setKeyHint(sample !== null)
+    })
+  }, [status])
+
   const shareUrl = toShareUrl({ seed, phase: phase.locked ? phase.index : null, blades })
 
   const className = ['meadow', 'framed', status === 'live' && 'live', status === 'static' && 'static', mowing && 'mowing']
@@ -173,6 +184,9 @@ export default function App() {
             camera={{ state: cameraState, previewRef }}
             onCamera={onCamera}
           />
+          <p className={`keys${keyHint ? ' on' : ''}`} aria-live="polite">
+            Arrow keys move · space brushes · Esc lets go
+          </p>
           {DEBUG && <DebugOverlay read={readStats} />}
         </>
       )}

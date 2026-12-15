@@ -187,6 +187,33 @@ const run = async () => {
   const released = await cam.evaluate(() => document.querySelectorAll('.tuning-camera-preview').length === 0)
   check('switching it off releases the camera', released)
   check('camera wind raised no errors', camErrors.length === 0, camErrors.join(' | '))
+  // Keyboard control, on the same ?debug page: the arrow keys have to move the engine's pointer, space has to
+  // press it, and escape has to let go. This is the whole interaction for anyone not using a mouse.
+  await cam.locator('.tuning-toggle').click() // close the panel so nothing in it has focus
+  await cam.locator('body').press('Tab') // somebody arriving on the keyboard, not having touched a pointer
+  await cam.waitForTimeout(700)
+  await cam.keyboard.down('ArrowRight')
+  await cam.waitForTimeout(500)
+  const moved = await cam.evaluate(() => window.__meadow.stats().keyboard)
+  await cam.keyboard.up('ArrowRight')
+  check('the arrow keys move the cursor', moved.on && moved.x > 0.05, JSON.stringify(moved))
+
+  await cam.keyboard.down('Space')
+  await cam.waitForTimeout(250)
+  const held = await cam.evaluate(() => window.__meadow.stats().keyboard.down)
+  await cam.keyboard.up('Space')
+  check('space presses the cursor', held === true, String(held))
+
+  await cam.waitForTimeout(600)
+  const driving = await cam.evaluate(() => window.__meadow.stats().keyboard.driving)
+  check('the keyboard is driving the meadow', driving === true, String(driving))
+  check('the keyboard hint is shown', await cam.locator('.keys.on').count() === 1)
+
+  await cam.keyboard.press('Escape')
+  await cam.waitForTimeout(250)
+  const letGo = await cam.evaluate(() => window.__meadow.stats().keyboard)
+  check('escape lets go', letGo.on === false && letGo.down === false, JSON.stringify(letGo))
+  check('keyboard control raised no errors', camErrors.length === 0, camErrors.join(' | '))
   await cam.close()
 
   // An arbitrary seed has to grow a meadow that is actually drawn — the layout loop can place nothing at all if a
