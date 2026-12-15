@@ -164,6 +164,7 @@ varying float vCloud;
 varying float vGlow;
 varying float vCut;
 uniform float uBladeBrightness;
+uniform float uDry;
 
 void main() {
   vec3 root = vec3(0.035, 0.095, 0.03);
@@ -182,6 +183,11 @@ void main() {
   col += vec3(0.1, 0.13, 0.035) * vSheen * smoothstep(0.15, 1.0, vT);
   // a fresh cut end is pale, like straw; it greens again as the blade grows back
   col = mix(col, vec3(0.66, 0.62, 0.34) * (0.8 + 0.25 * vTone.y), smoothstep(0.6, 1.0, vCut) * smoothstep(0.5, 1.0, vT) * 0.8);
+  // The year turning: grass goes to straw from the tips down, and unevenly, since vTone.y differs per tuft.
+  if (uDry > 0.0) {
+    float straw = uDry * smoothstep(0.1, 0.75, vT) * (0.55 + 0.75 * vTone.y);
+    col = mix(col, vec3(0.62, 0.52, 0.29) * (0.7 + 0.5 * vT), clamp(straw, 0.0, 0.95));
+  }
   col *= mix(0.66, 1.0, vCloud) * uBladeBrightness;
   gl_FragColor = vec4(lit(col, vGlow), 1.0);
 }
@@ -601,6 +607,7 @@ uniform vec3 uPoseB;  // and now
 uniform float uSize;
 uniform float uOn;
 uniform float uDt;
+uniform vec4 uWater; // where it is being watered.xy, the radius, and how hard, 0 when not
 varying vec2 vUv;
 ${SCYTHE_SHAPE}
 void main() {
@@ -609,6 +616,12 @@ void main() {
   float cut = s.r;
   float wait = max(0.0, s.g - uDt);
   if (wait <= 0.0) cut = max(0.0, cut - uDt * (0.006 + 0.085 * cut));
+  // Watering: the stubble skips its long wait and grows back in seconds instead of the best part of a minute.
+  if (uWater.w > 0.0) {
+    float soaked = smoothstep(1.0, 0.15, length(p - uWater.xy) / max(1e-4, uWater.z)) * uWater.w;
+    wait = max(0.0, wait - uDt * 14.0 * soaked);
+    if (wait <= 0.0) cut = max(0.0, cut - uDt * 0.85 * soaked);
+  }
   if (uOn > 0.5) {
     float f = 0.0;
     for (int i = 0; i < 8; i++) {
@@ -889,6 +902,20 @@ void main() {
     col = mix(vec3(0.86, 0.93, 1.0), bc, ba);
     alpha = max(wa, ba);
     if (uShadow > 0.5) alpha = max(smoothstep(1.2, 0.6, body) * 0.3, smoothstep(1.1, 0.7, wing) * 0.08);
+  } else if (vKind.x > 3.5) {
+    // moth: broader, softer wings than a butterfly, held flat, in pale greys that only come out after dark
+    float ax = abs(p.x) / max(open, 0.4);
+    float fore = ell(vec2(ax, p.y), vec2(0.46, 0.2), vec2(0.5, 0.4));
+    float hind = ell(vec2(ax, p.y), vec2(0.34, -0.3), vec2(0.38, 0.3));
+    float wing = min(fore, hind);
+    float body = ell(p, vec2(0.0, 0.02), vec2(0.085, 0.4));
+    alpha = max(smoothstep(1.0, 0.82, wing) * step(0.02, ax), smoothstep(1.0, 0.78, body));
+    vec3 base = seed < 0.34 ? vec3(0.82, 0.79, 0.7) : seed < 0.67 ? vec3(0.7, 0.68, 0.66) : vec3(0.86, 0.82, 0.74);
+    col = mix(base, base * 0.55, smoothstep(0.45, 0.95, wing));
+    // the dusty band across the forewing that catches what light there is
+    col = mix(col, base * 1.25, smoothstep(0.62, 0.5, abs(wing - 0.56)) * 0.5);
+    col = mix(col, vec3(0.3, 0.27, 0.23), smoothstep(1.0, 0.78, body));
+    if (uShadow > 0.5) alpha = max(smoothstep(1.2, 0.55, wing), smoothstep(1.15, 0.6, body)) * 0.22;
   } else if (vKind.x > 2.5) {
     // bee: a round striped body, a dark head, and two wings swept back in a blur
     float ax = abs(p.x);

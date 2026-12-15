@@ -40,6 +40,10 @@ import {
 import * as GLSL from './shaders.js'
 import { fbm, seededRandom, simplex, smoothstep, valueNoise } from './noise.js'
 import { createMeadowAudio } from './audio.js'
+import {
+  BLADE_LIMITS, BLADE_PRESETS, DEFAULT_BLADES, DEFAULT_SEASON, DEFAULT_SEED, PHASES, SEASONS, TOOLS,
+  normaliseBlades, normaliseSeed,
+} from './settings.js'
 
 const PX_PER_UNIT = 100
 const BLADES_PER_UNIT2 = 265
@@ -53,7 +57,6 @@ const CUT_CELL = 0.12
 const REGROW_SECONDS = 42
 const SCYTHE_SIZE = 1
 const SCYTHE_REST_ANGLE = Math.PI / 2 - 0.3
-const MEADOW_SEED = 20261116
 const WIND_LAG_SECONDS = 2.1
 const DAY_SECONDS = 240
 const TAU = Math.PI * 2
@@ -80,16 +83,11 @@ const PETAL_COLOURS = [
   [0.95, 0.6, 0.76],
 ]
 
-export const PHASES = [
-  { name: 'dawn', at: 0, tint: [0.93, 0.77, 0.73], angle: 0.2, shadowLen: 2.2, shadow: 0.7, night: 0.12, cloud: 0.7 },
-  { name: 'midday', at: 0.22, tint: [1, 1, 1], angle: 2.1, shadowLen: 1, shadow: 1, night: 0, cloud: 1 },
-  { name: 'golden hour', at: 0.5, tint: [1.1, 0.9, 0.66], angle: 2.95, shadowLen: 2.4, shadow: 0.9, night: 0, cloud: 0.8 },
-  { name: 'dusk', at: 0.64, tint: [0.68, 0.58, 0.74], angle: 3.2, shadowLen: 2.6, shadow: 0.4, night: 0.5, cloud: 0.4 },
-  { name: 'night', at: 0.82, tint: [0.5, 0.6, 0.82], angle: 1.6, shadowLen: 1.4, shadow: 0.4, night: 1, cloud: 0.2 },
-]
-
-// Blade tuning. These defaults reproduce the original blade exactly.
-export const DEFAULT_BLADES = { width: 1, fullness: 2.4, tipTaper: 1, curl: 0, brightness: 1 }
+// Re-exported so callers can keep importing the meadow's settings from here.
+export {
+  PHASES, SEASONS, DEFAULT_BLADES, DEFAULT_SEASON, DEFAULT_SEED, BLADE_LIMITS, BLADE_PRESETS, TOOLS,
+  normaliseSeed, normaliseBlades,
+}
 
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 
@@ -138,6 +136,7 @@ const dynamicAttribute = (count, size) =>
  * Grow a meadow on `canvas`, sized to `container`.
  * options.framed: the meadow sits in a watercolour frame supplied later through setMask().
  * options.onPhase(index, locked): called when the time of day changes.
+ * options.seed: which meadow to grow (defaults to DEFAULT_SEED, the one that ships).
  * Returns null when WebGL is unavailable.
  */
 export function createMeadow(container, canvas, options = {}) {
@@ -148,6 +147,8 @@ export function createMeadow(container, canvas, options = {}) {
     return null
   }
 
+  let seed = normaliseSeed(options.seed)
+  let season = SEASONS[options.season] ? options.season : DEFAULT_SEASON
   const coarse = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760
   const maxBlades = coarse ? 18000 : 55000
   let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
@@ -216,6 +217,7 @@ export function createMeadow(container, canvas, options = {}) {
     uSize: { value: SCYTHE_SIZE },
     uOn: { value: 0 },
     uDt: { value: 1 / 60 },
+    uWater: { value: new Vector4() },
   }
   const cutPass = fieldPass(GLSL.CUT_FRAG, cutUniforms)
 
@@ -242,6 +244,7 @@ export function createMeadow(container, canvas, options = {}) {
     uNightV,
     uMask: { value: whiteMask },
     uFrame: { value: frameRect },
+    uDry: { value: SEASONS[season].dry },
   }
   const material = (vertexShader, fragmentShader, settings = {}, uniforms = {}) => new ShaderMaterial({
     vertexShader,
@@ -370,7 +373,7 @@ export function createMeadow(container, canvas, options = {}) {
     const spanX = viewW + 0.4
     const spanY = viewH + 0.4
     const area = frameRect.z < 1e3 ? frameRect.z * frameRect.w : spanX * spanY
-    const rand = seededRandom(MEADOW_SEED)
+    const rand = seededRandom(seed)
 
     add(new PlaneGeometry(spanX + 2, spanY + 2), groundMaterial, -1)
     cutCols = Math.ceil(fieldRect.z / CUT_CELL)
@@ -468,7 +471,8 @@ export function createMeadow(container, canvas, options = {}) {
       typeList.push(type)
       petalScaleList.push(type === 2 ? 0.8 : (radius * flowerScale) / 0.1)
     }
-    FLOWER_DENSITY.forEach((perArea, type) => {
+    FLOWER_DENSITY.forEach((perAreaInSummer, type) => {
+      const perArea = perAreaInSummer * SEASONS[season].flowers
       const count = Math.round(area * perArea * (coarse ? 0.8 : 1))
       let accepted = 0
       let tries = 0
@@ -836,9 +840,16 @@ export function createMeadow(container, canvas, options = {}) {
     clipFxAttribute.needsUpdate = true
   }
 
-  // ---------------------------------------------------------------------------------------------- the scythe
+  // ---------------------------------------------------------------------------------------------- tools
 
-  let toolOn = false
+  // What the pointer is holding. 'hand' brushes the grass, 'scythe' mows it, 'gust' blows a wind from wherever it
+  // is, and 'water' makes cut ground grow back in seconds. Gust and water need no new render pass: they write into
+  // the push and cut fields that the pointer and the scythe already drive.
+  let tool = 'hand'
+  let toolOn = false // the scythe in particular, which several places below ask about by name
+  let lastGustAt = -100
+  let waterAmount = 0
+  let frozen = false
   const bladePos = new Vector2()
   const lastBladePos = new Vector2()
   let bladeAngle = SCYTHE_REST_ANGLE
@@ -924,8 +935,10 @@ export function createMeadow(container, canvas, options = {}) {
   // ---------------------------------------------------------------------------------------------- critters
 
   const critters = []
-  const critterPose = dynamicAttribute(32, 4) // aPos: position.xy, height, heading
-  const critterKind = dynamicAttribute(32, 4) // aKind: type, wings open, size, seed
+  // Room for every critter the field can hold at once: butterflies, dragonflies, bees, fireflies and moths.
+  const MAX_CRITTERS = 40
+  const critterPose = dynamicAttribute(MAX_CRITTERS, 4) // aPos: position.xy, height, heading
+  const critterKind = dynamicAttribute(MAX_CRITTERS, 4) // aKind: type, wings open, size, seed
   function critterGeometry() {
     const geometry = quadGeometry()
     geometry.setAttribute('aPos', critterPose)
@@ -975,6 +988,8 @@ export function createMeadow(container, canvas, options = {}) {
     for (let i = 0; i < (coarse ? 1 : 2); i++) critters.push(make(1, 0.2 + Math.random() * 0.04))
     for (let i = 0; i < (coarse ? 3 : 6); i++) critters.push(make(3, 0.095 + Math.random() * 0.02))
     for (let i = 0; i < (coarse ? 8 : 16); i++) critters.push(make(2, 0.09 + Math.random() * 0.05))
+    // moths only come out after dark, so they cost nothing by day beyond sitting in the buffer
+    for (let i = 0; i < (coarse ? 2 : 3); i++) critters.push(make(4, 0.15 + Math.random() * 0.05))
     critters.forEach((c, i) => {
       if (i < 2 || c.kind === 3) {
         c.x = (Math.random() - 0.5) * 4
@@ -991,8 +1006,13 @@ export function createMeadow(container, canvas, options = {}) {
     })
   }
 
+  // How many of each kind are actually out, for the debug overlay and the tests: a critter scaled to nothing is
+  // in the buffer but not in the meadow, and that is the difference worth being able to see.
+  const abroadByKind = [0, 0, 0, 0, 0]
+
   function updateCritters(dt, now) {
     const night = phase.night
+    abroadByKind.fill(0)
     const reach = pushUniforms.uVRadius.value
     let fly = 0
     critters.forEach((c, index) => {
@@ -1028,6 +1048,8 @@ export function createMeadow(container, canvas, options = {}) {
         c.open = smoothstep(0.5, 1, night) * (0.3 + 0.7 * blink) * maskAt(c.x, c.y)
         critterPose.setXYZW(index, c.x, c.y, 0, 0)
         critterKind.setXYZW(index, 2, c.open, c.size, c.seed)
+        // A firefly is always full size; what fades is its light, so that is what "out" means for one.
+        if (c.open > 0.05) abroadByKind[2]++
         if (fly < 16) uFly.value[fly++].set(c.x, c.y, c.open)
         return
       }
@@ -1066,22 +1088,23 @@ export function createMeadow(container, canvas, options = {}) {
         const tx = c.tx - c.x
         const ty = c.ty - c.y
         const dist = Math.hypot(tx, ty) || 1
-        const speed = c.kind === 0
+        const flutters = c.kind === 0 || c.kind === 4
+        const speed = flutters
           ? (c.away ? 2.6 : 0.9) + 0.5 * Math.sin(now * 2.3 + c.seed * 9)
           : c.kind === 3
             ? Math.min(c.away ? 3 : 2.1, 0.5 + dist * 2.5)
             : Math.min(5.5, 1 + dist * 3.5)
-        const weave = c.kind === 0
+        const weave = flutters
           ? Math.sin(now * 3.1 + c.seed * 20) * 0.9
           : c.kind === 3
             ? Math.sin(now * 9 + c.seed * 20) * 0.7 * Math.min(1, dist)
             : 0
-        const k = 1 - Math.exp(-dt * (c.kind === 0 ? 3 : c.kind === 3 ? 6 : 9))
+        const k = 1 - Math.exp(-dt * (flutters ? 3 : c.kind === 3 ? 6 : 9))
         c.vx += ((tx / dist) * speed - (ty / dist) * weave - c.vx) * k
         c.vy += ((ty / dist) * speed + (tx / dist) * weave - c.vy) * k
         if (dist < 0.1 && !c.away) {
           c.state = c.kind === 1 ? 'hover' : 'rest'
-          c.timer = c.kind === 0 ? 3 + Math.random() * 6 : c.kind === 3 ? 0.9 + Math.random() * 2 : 0.5 + Math.random() * 1.6
+          c.timer = flutters ? 3 + Math.random() * 6 : c.kind === 3 ? 0.9 + Math.random() * 2 : 0.5 + Math.random() * 1.6
         } else if (c.timer < -14 && !c.away) {
           pickTarget(c)
         }
@@ -1097,7 +1120,7 @@ export function createMeadow(container, canvas, options = {}) {
       let swayX = 0
       let swayY = 0
       if (c.state !== 'rest') {
-        const drift = c.kind === 0 ? 0.32 : c.kind === 3 ? 0.22 : 0.1
+        const drift = (c.kind === 0 || c.kind === 4) ? 0.32 : c.kind === 3 ? 0.22 : 0.1
         c.x += w.dx * w.gust * drift * dt
         c.y += w.dy * w.gust * drift * dt
       } else {
@@ -1114,13 +1137,16 @@ export function createMeadow(container, canvas, options = {}) {
       }
       const height = c.state === 'rest' ? 0.15 : 1
       c.height += (height - c.height) * (1 - Math.exp(-dt * 4))
-      c.open = c.kind === 0
+      c.open = (c.kind === 0 || c.kind === 4)
         ? c.state === 'rest'
           ? (0.55 + 0.45 * Math.sin(now * 1.4 + c.seed * 9)) * (1 - 0.65 * smoothstep(0.4, 0.8, w.gust))
           : Math.abs(Math.sin(now * 13 + c.seed * 9))
         : 0.5 + 0.5 * Math.sin(now * 60 + c.seed * 9)
       critterPose.setXYZW(index, c.x + swayX, c.y + swayY, c.height, c.heading)
-      critterKind.setXYZW(index, c.kind, c.open, c.size * (0.85 + 0.15 * c.height) * (1 - smoothstep(0.5, 0.85, night)), c.seed)
+      // Day creatures shrink away as it gets dark; the moth does the opposite and is only out after dusk.
+      const abroad = c.kind === 4 ? smoothstep(0.3, 0.75, night) : 1 - smoothstep(0.5, 0.85, night)
+      if (abroad > 0.05) abroadByKind[c.kind]++
+      critterKind.setXYZW(index, c.kind, c.open, c.size * (0.85 + 0.15 * c.height) * abroad, c.seed)
     })
     critterPose.needsUpdate = true
     critterKind.needsUpdate = true
@@ -1150,7 +1176,9 @@ export function createMeadow(container, canvas, options = {}) {
     phase.shadow = approach(phase.shadow, a.shadow, b.shadow)
     phase.night = approach(phase.night, a.night, b.night)
     phase.cloud = approach(phase.cloud, a.cloud, b.cloud)
-    shared.uTint.value.set(phase.tint[0], phase.tint[1], phase.tint[2])
+    // The season's light sits on top of the hour's, so a golden hour in autumn is both at once.
+    const year = SEASONS[season].tint
+    shared.uTint.value.set(phase.tint[0] * year[0], phase.tint[1] * year[1], phase.tint[2] * year[2])
     shared.uLight.value.set(Math.cos(phase.angle), Math.sin(phase.angle))
     shared.uShadowLen.value = phase.shadowLen
     shared.uShadowAlpha.value = phase.shadow
@@ -1217,6 +1245,17 @@ export function createMeadow(container, canvas, options = {}) {
   let vortexAge = 0
   let lastInteraction = performance.now()
 
+  // Movement seen by the camera, in the same -0.5..0.5 the camera module reports. It only drives the meadow while
+  // nobody is using a real pointer, so a mouse always wins over a wave.
+  const motion = { on: false, x: 0, y: 0, energy: 0, dx: 0, dy: 0, present: false }
+  let motionGust = 0
+  let pointerEventAt = -100
+  const motionDriving = () => motion.on && performance.now() - pointerEventAt > 1200
+
+  // The arrow-key cursor, in the same -0.5..0.5. It outranks the camera, and a real pointer outranks both.
+  const keyCursor = { on: false, x: 0, y: 0, down: false }
+  const keyDriving = () => keyCursor.on && performance.now() - pointerEventAt > 400
+
   const readPointer = (event) => {
     const bounds = canvas.getBoundingClientRect()
     pointer.set(
@@ -1224,7 +1263,8 @@ export function createMeadow(container, canvas, options = {}) {
       (0.5 - (event.clientY - bounds.top) / bounds.height) * viewH,
     )
     touchInput = event.pointerType !== 'mouse'
-    lastInteraction = performance.now()
+    pointerEventAt = performance.now()
+    lastInteraction = pointerEventAt
   }
   const onMove = (event) => {
     readPointer(event)
@@ -1356,6 +1396,20 @@ export function createMeadow(container, canvas, options = {}) {
     const bands = kind === 'blow' ? 0.12 : 1
     if (stilled) strength = 0.18
     strength *= 1 - 0.84 * nightCalm
+    // A wave at the camera raises a gust of its own, on top of whatever the weather is doing, and leans the wind
+    // the way the hand went. It builds fast and falls away slowly, so the field keeps moving after you stop.
+    if (motionDriving()) {
+      const want = motion.present ? Math.min(1, motion.energy * 1.4) : 0
+      motionGust += (want - motionGust) * (1 - Math.exp(-dt * (want > motionGust ? 4.5 : 0.7)))
+      const travel = Math.hypot(motion.dx, motion.dy)
+      if (motion.present && travel > 0.35) {
+        windHeading += wrapAngle(Math.atan2(motion.dy, motion.dx) - windHeading) * (1 - Math.exp(-dt * 2.2 * motionGust))
+      }
+      strength = Math.min(1.7, strength + motionGust * 1.05)
+    } else if (motionGust > 1e-3) {
+      motionGust += (0 - motionGust) * (1 - Math.exp(-dt * 0.7))
+      strength = Math.min(1.7, strength + motionGust * 1.05)
+    }
     air.strength += (strength - air.strength) * (1 - Math.exp(-dt * (stilled ? 2.5 : 0.9)))
     air.bands += (bands - air.bands) * (1 - Math.exp(-dt * 0.7))
     windAngle += wrapAngle(windHeading - windAngle) * (1 - Math.exp(-dt * 0.6))
@@ -1403,6 +1457,31 @@ export function createMeadow(container, canvas, options = {}) {
   }
 
   function updateInteraction(dt, now) {
+    // The arrow-key cursor is a finger too, down to holding space to press and hold for a vortex.
+    if (keyDriving()) {
+      if (!pointerIn) pointerReset = true
+      pointerIn = true
+      pointer.set(keyCursor.x * viewW, keyCursor.y * viewH)
+      lastInteraction = performance.now()
+      if (keyCursor.down && !pointerDown) {
+        pointerDown = true
+        holdTime = 0
+        holdAnchor.copy(pointer)
+        downAt.copy(pointer)
+        downTime = performance.now()
+      } else if (!keyCursor.down && pointerDown) {
+        onRelease()
+      }
+    } else if (motionDriving()) {
+      if (motion.present) {
+        if (!pointerIn) pointerReset = true
+        pointerIn = true
+        pointer.set(motion.x * viewW, motion.y * viewH)
+        lastInteraction = performance.now()
+      } else {
+        pointerIn = false
+      }
+    }
     if (pointerReset) {
       lastPointer.copy(pointer)
       pointerVel.set(0, 0)
@@ -1434,9 +1513,23 @@ export function createMeadow(container, canvas, options = {}) {
     pushUniforms.uA.value.copy(lastPointer)
     pushUniforms.uB.value.copy(pointer)
     pushUniforms.uVel.value.copy(pointerVel)
-    pushUniforms.uStrength.value = brush * (toolOn ? 0.5 : 1)
+    // The gust tool widens the push and leans on it hard, so the pointer blows the grass flat instead of parting
+    // it; it reuses the push field exactly as the hand does, with a bigger radius and more weight behind it.
+    const gusting = tool === 'gust' && pointerIn
+    pushUniforms.uRadius.value += ((gusting ? 2.4 : 0.95) - pushUniforms.uRadius.value) * (1 - Math.exp(-dt * 6))
+    pushUniforms.uStrength.value = brush * (toolOn ? 0.5 : gusting ? 2.6 : 1)
     pushUniforms.uDt.value = dt
     lastPointer.copy(pointer)
+    if (gusting && pointerDown && now - lastGustAt > 0.45) {
+      lastGustAt = now
+      burst(2.6, 0.85, 5)
+      audio?.puff()
+    }
+
+    // Watering: cut ground soaks and comes back in seconds rather than the best part of a minute.
+    const watering = tool === 'water' && pointerIn
+    waterAmount += ((watering ? (pointerDown ? 1 : 0.45) : 0) - waterAmount) * (1 - Math.exp(-dt * 7))
+    cutUniforms.uWater.value.set(pointer.x, pointer.y, 0.85, waterAmount < 0.01 ? 0 : waterAmount)
 
     // The scythe: held a little above a finger so it can be seen. It swings on a spring towards its side's rest
     // angle plus however far into a stroke it is, and cuts only while sweeping forward along its own edge.
@@ -1593,6 +1686,13 @@ export function createMeadow(container, canvas, options = {}) {
 
   function frame(timestamp) {
     frameId = requestAnimationFrame(frame)
+    // Frozen: the clock stops. Nothing advances — not the day, the weather, the grass, the critters or the
+    // petals in mid-air — but the meadow keeps being drawn, so it holds exactly as it was.
+    if (frozen) {
+      lastFrame = timestamp
+      render()
+      return
+    }
     // left alone for half a minute, run at half rate
     const idle = timestamp - lastInteraction > 3e4 && vortex < 0.02
     if (idle && (skipFrame = !skipFrame)) return
@@ -1710,16 +1810,149 @@ export function createMeadow(container, canvas, options = {}) {
       lastInteraction = performance.now()
       options.onPhase?.(index, phaseLocked)
     },
-    // Take up or put down the scythe.
-    setTool(on) {
-      if (on && !toolOn) audio?.draw()
-      toolOn = on
+    /**
+     * Pick up a tool: one of TOOLS — 'hand', 'scythe', 'gust' or 'water'. `true` and `false` still mean the
+     * scythe and the hand, so the older call still works.
+     */
+    setTool(next) {
+      const wanted = next === true ? 'scythe' : next === false ? 'hand' : next
+      if (!TOOLS.includes(wanted)) return tool
+      if (wanted === 'scythe' && tool !== 'scythe') audio?.draw()
+      tool = wanted
+      toolOn = tool === 'scythe'
+      // The gust's wider push and the water's soak both ease back on their own in updateInteraction, rather than
+      // being cut off here: a watered patch drying out over a moment looks right, and a snap does not.
       resetBlade = true
       lastInteraction = performance.now()
+      return tool
     },
+    getTool: () => tool,
+    /**
+     * Move the meadow through the year: an index into SEASONS. The light and the dried grass change at once;
+     * the flowers have to be laid out again, since how many come up is decided when they are placed.
+     */
+    setSeason(index) {
+      if (!SEASONS[index] || index === season) return season
+      season = index
+      shared.uDry.value = SEASONS[season].dry
+      buildLayout()
+      updatePhase(0, true)
+      render()
+      return season
+    },
+    getSeason: () => season,
+    // Stop the clock, or start it again. Everything holds where it is; the meadow carries on being drawn.
+    setFrozen(on) {
+      frozen = !!on
+      lastInteraction = performance.now()
+      return frozen
+    },
+    /**
+     * A snapshot of what the engine is doing right now, for the debug overlay and the tests. Read-only, and every
+     * number here is one the engine was already keeping, so asking costs nothing.
+     */
+    stats: () => ({
+      seed,
+      fps: frameMs > 0 ? 1000 / frameMs : 0,
+      frameMs,
+      pixelRatio,
+      blades: grassGeometry ? grassGeometry.instanceCount : 0,
+      bladesPlaced: grassPlaced,
+      flowers: flowerCount,
+      critters: critters.length,
+      // out right now, by kind: butterfly, dragonfly, firefly, bee, moth
+      crittersAbroad: abroadByKind.slice(),
+      petals: petalCap,
+      qualitySteps,
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      wind: { angle: windAngle, strength: air.strength, bands: air.bands, gust: heard.level },
+      motion: { on: motion.on, driving: motionDriving(), present: motion.present, energy: motion.energy, gust: motionGust },
+      keyboard: { on: keyCursor.on, driving: keyDriving(), down: keyCursor.down, x: keyCursor.x, y: keyCursor.y },
+      phase: { position: dayPosition, index: reportedPhase, locked: phaseLocked, night: phase.night },
+      season: { index: season, name: SEASONS[season].name, dry: shared.uDry.value },
+      tool: { name: tool, on: toolOn, vortex, water: waterAmount },
+      frozen,
+      view: { w: viewW, h: viewH },
+    }),
+    /**
+     * A PNG of the meadow as it stands, as a data URL, rendered at `scale` times the screen's own pixel ratio.
+     *
+     * The canvas is created without preserveDrawingBuffer, because keeping every frame around costs memory for
+     * nothing. So the frame is drawn and read in the same turn, before the browser composites and clears it.
+     * The scale is capped at what the GPU will actually give us.
+     */
+    poster(scale = 2) {
+      const want = Math.max(1, Math.min(4, scale)) * Math.min(window.devicePixelRatio || 1, 2)
+      const longest = Math.max(canvas.clientWidth, canvas.clientHeight)
+      const limit = (renderer.capabilities.maxTextureSize || 4096) / Math.max(1, longest)
+      const ratio = Math.max(1, Math.min(want, limit))
+
+      const before = pixelRatio
+      try {
+        pixelRatio = ratio
+        renderer.setPixelRatio(ratio)
+        resize(false)
+        render()
+        return canvas.toDataURL('image/png')
+      } finally {
+        pixelRatio = before
+        renderer.setPixelRatio(before)
+        resize(false)
+        render()
+      }
+    },
+    /**
+     * Drive the meadow from the arrow-key cursor (see keyboardPointer.js), or null when the keyboard lets go.
+     * A sample is { x, y, down }, with x and y in -0.5..0.5 across the view.
+     */
+    setKeyPointer(sample) {
+      if (!sample) {
+        keyCursor.on = false
+        keyCursor.down = false
+        if (pointerDown) onRelease()
+        pointerIn = false
+        return
+      }
+      keyCursor.on = true
+      keyCursor.x = sample.x
+      keyCursor.y = sample.y
+      keyCursor.down = sample.down
+    },
+    /**
+     * Feed the meadow movement seen by the camera (see camera.js), or null to stop listening to it.
+     * A sample is { x, y, present, energy, dx, dy }, with x and y in -0.5..0.5 across the view.
+     * Movement only drives the meadow while no real pointer is in use, so a mouse always wins.
+     */
+    setMotion(sample) {
+      if (!sample) {
+        motion.on = false
+        motion.present = false
+        if (!pointerIn) return
+        pointerIn = false
+        return
+      }
+      motion.on = true
+      motion.x = sample.x
+      motion.y = sample.y
+      motion.energy = sample.energy
+      motion.dx = sample.dx
+      motion.dy = sample.dy
+      motion.present = sample.present
+    },
+    // Grow a different meadow. Accepts a number or a word; returns the seed actually used.
+    setSeed(value) {
+      const next = normaliseSeed(value)
+      if (next === seed) return seed
+      seed = next
+      buildLayout()
+      render()
+      return seed
+    },
+    getSeed: () => seed,
     // Tune the grass blades live. Settings left out go back to their DEFAULT_BLADES value.
     setBlades(settings) {
-      const { width, fullness, tipTaper, curl, brightness } = { ...DEFAULT_BLADES, ...settings }
+      const { width, fullness, tipTaper, curl, brightness } = normaliseBlades(settings)
       bladeUniforms.uBladeWidth.value = width
       bladeUniforms.uBladeFullness.value = fullness
       bladeUniforms.uTipTaper.value = tipTaper

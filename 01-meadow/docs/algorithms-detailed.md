@@ -27,6 +27,12 @@ Paths are relative to `01-meadow/src/`, and engine files are in `meadow/`. `dt` 
 18. [Audio](#18-audio)
 19. [Cloud shadows](#19-cloud-shadows)
 20. [Page shell and controls](#20-page-shell-and-controls)
+21. [Seeds and shareable links](#21-seeds-and-shareable-links)
+22. [Seasons](#22-seasons)
+23. [Tools: gust and water](#23-tools-gust-and-water)
+24. [Other ways in: keyboard, camera, hands](#24-other-ways-in-keyboard-camera-hands)
+25. [Posters](#25-posters)
+26. [Tests and CI](#26-tests-and-ci)
 
 ---
 
@@ -35,13 +41,21 @@ Paths are relative to `01-meadow/src/`, and engine files are in `meadow/`. `dt` 
 ```mermaid
 flowchart TB
   subgraph React["React shell"]
-    App["App.jsx<br/>status, phase, mowing, blades"]
-    Controls["Controls.jsx<br/>phase dots, sound, scythe"]
-    Tuning["BladeTuning.jsx<br/>5 sliders"]
+    App["App.jsx<br/>status, phase, tool, blades,<br/>seed, season, camera"]
+    Controls["Controls.jsx<br/>phase dots, sound,<br/>camera, 4 tools"]
+    Tuning["BladeTuning.jsx<br/>seasons, presets, 5 sliders,<br/>seed, share, poster"]
+    Hud["CameraHud.jsx<br/>preview, finger read"]
+    Debug["DebugOverlay.jsx<br/>?debug only"]
   end
   subgraph Page["Page helpers"]
     Mask["frameMask.js<br/>SVG to canvas mask"]
     Clouds["clouds.js<br/>DOM cloud shadows"]
+    Url["urlState.js<br/>query string ↔ state"]
+  end
+  subgraph Input["Ways in"]
+    Key["keyboardPointer.js<br/>arrow-key cursor"]
+    Cam["camera.js<br/>frame-difference motion"]
+    Ges["gestures.js<br/>MediaPipe hand landmarks"]
   end
   subgraph Engine["createMeadow.js"]
     Layout["Layout<br/>tufts, flowers"]
@@ -49,6 +63,7 @@ flowchart TB
     Sims["CPU sims<br/>petals, clippings, critters,<br/>scythe, weather, day"]
     Render["Render passes"]
   end
+  Settings["settings.js<br/>phases, blades, seasons,<br/>tools, gestures, seed"]
   Shaders["shaders.js<br/>25 GLSL programs"]
   Noise["noise.js"]
   Audio["audio.js<br/>Web Audio synth"]
@@ -56,14 +71,26 @@ flowchart TB
 
   App --> Controls
   App --> Tuning
+  App --> Hud
+  App --> Debug
   App -- "createMeadow()" --> Engine
   App --> Mask
   App --> Clouds
+  App <--> Url
   Mask -- "setMask(canvas)" --> Engine
   Controls -- "setPhase / setTool / setSound" --> Engine
-  Tuning -- "setBlades" --> Engine
+  Tuning -- "setBlades / setSeed / setSeason" --> Engine
+  Key -- "setKeyPointer" --> App
+  Cam -- "setMotion" --> App
+  Cam -- "video element" --> Ges
+  Ges -- "setTool / setFrozen / nextPhase" --> App
   Engine -- "onPhase(index, locked)" --> App
+  Engine -- "stats()" --> Debug
   Engine -- "--cloud CSS var" --> Clouds
+  Settings --> App
+  Settings --> Url
+  Settings --> Engine
+  Settings --> Ges
   Layout --> Noise
   Sims --> Noise
   Fields --> Shaders
@@ -72,17 +99,27 @@ flowchart TB
   Render --> Three
 ```
 
+`settings.js` holds the plain numbers — the phases, the blade range and presets, the seasons, the tool names, the gesture table and the default seed — with no three.js in it, so the UI, the URL state and the tests read exactly the numbers the engine runs on.
+
 ### Engine API
 
-`createMeadow(container, canvas, { framed, onPhase })` returns `null` without WebGL, in which case the page shows a static fallback. Otherwise it returns:
+`createMeadow(container, canvas, { framed, onPhase, seed, season })` returns `null` without WebGL, in which case the page shows a static fallback. Otherwise it returns:
 
 | Method | Effect |
 | --- | --- |
 | `setMask(canvas)` | Uses the frame's alpha for placement and the ground; uploads it as `uMask`; lays the meadow out again |
 | `setPhase(index, lock)` | Jumps the day to that phase; `lock` stops the clock |
-| `setTool(on)` | Takes the scythe up (playing the draw sound) or puts it down |
+| `setTool(name)` | Picks up one of `TOOLS` — `'hand'`, `'scythe'`, `'gust'` or `'water'` (§23). `true`/`false` still mean the scythe and the hand. Returns the tool held |
+| `getTool()` | The tool held right now |
 | `setSound(on)` | Creates the audio graph on first use (it needs a user gesture); returns `false` without Web Audio |
 | `setBlades(settings)` | Live blade tuning (§6); missing keys go back to `DEFAULT_BLADES` |
+| `setSeed(value)` / `getSeed()` | Grow a different meadow (§21). Takes a number or a word; returns the seed used |
+| `setSeason(index)` / `getSeason()` | Move through the year (§22); re-lays the flowers, since how many come up is decided when they're placed |
+| `setFrozen(on)` | Stops the clock. Nothing advances — day, weather, grass, critters, petals in mid-air — but the meadow carries on being drawn |
+| `setKeyPointer(sample)` | Drive the meadow from the arrow-key cursor, or `null` when the keyboard lets go (§24) |
+| `setMotion(sample)` | Feed it movement the camera saw, or `null` to stop listening (§24) |
+| `poster(scale)` | A PNG data URL of the meadow as it stands, rendered large (§25) |
+| `stats()` | A read-only snapshot of everything the engine is already keeping: frame time, counts, wind, tool, season, phase, motion, keyboard (§26) |
 | `dispose()` | Stops the loop and observers, removes listeners, closes audio, frees every geometry, material, target and texture |
 
 The engine also listens for a window `themechange` event (`detail: 'dark'` jumps to night, anything else to midday) and for WebGL context loss and restore.
@@ -153,7 +190,7 @@ The clock starts at `t = 14`, so the noise fields begin in a settled state.
 
 | Function | File | Math | Used for |
 | --- | --- | --- | --- |
-| `seededRandom(seed)` | `noise.js` | **Mulberry32**: `state += 0x6D2B79F5`; `x = imul(x ^ x>>>15, x\|1)`; `x ^= x + imul(x ^ x>>>7, x\|61)`; return `(x ^ x>>>14) / 2³²` | All layout. The seed is `20261116`, so the same seed always grows the same meadow |
+| `seededRandom(seed)` | `noise.js` | **Mulberry32**: `state += 0x6D2B79F5`; `x = imul(x ^ x>>>15, x\|1)`; `x ^= x + imul(x ^ x>>>7, x\|61)`; return `(x ^ x>>>14) / 2³²` | All layout. The seed is `20261116` unless a link or the panel asks for another (§21), so the same seed always grows the same meadow |
 | `hash3(x, y, seed)` | `noise.js` | `h = x·374761393 ^ y·668265263 ^ seed·2246822519` (xxHash32 primes), then `h = imul(h ^ h>>>13, 1274126177)`, return `(h ^ h>>>16) / 2³²` | Values at the grid points for value noise |
 | `valueNoise(x, y, seed)` | `noise.js` | Bilinear blend of the four corner hashes, with fade `f²(3 − 2f)` | Grass hue drift |
 | `fbm(x, y, seed)` | `noise.js` | `0.65·n(p) + 0.35·n(2.3p, seed + 7)` | Tuft density, flower drifts, clipping density |
@@ -251,7 +288,7 @@ Rejection sampling, with up to `40 × bladeCount` attempts:
 
 ### Flowers
 
-Densities per unit² for daisy, buttercup, lavender, pink and clover: `[1.15, 1.5, 0.75, 0.28, 4.2]`, ×0.8 on coarse pointers. Each type keeps to its own drifts:
+Densities per unit² for daisy, buttercup, lavender, pink and clover: `[1.15, 1.5, 0.75, 0.28, 4.2]`, ×0.8 on coarse pointers and × the season's `flowers` (§22). Each type keeps to its own drifts:
 
 ```
 drift = fbm(0.24x + 19·type, 0.24y − 13·type, 20 + type)
@@ -372,6 +409,10 @@ s   += (T − s)·(1 − e^(−rate·dt))
 ```
 wait = max(0, wait − dt)
 if wait ≤ 0:  cut −= dt·(0.006 + 0.085·cut)                      faster regrowth while long
+if uWater.w > 0:                                                 the watering can, §23
+  soaked = smoothstep(1, 0.15, |p − uWater.xy| / uWater.z) · uWater.w
+  wait  = max(0, wait − dt·14·soaked)                            the 8 s wait runs out 14× faster
+  if wait ≤ 0: cut = max(0, cut − dt·0.85·soaked)                and the stubble comes back in seconds
 if scything:
   f    = max over 8 poses interpolated A→B of smoothstep(0.06, −0.01, bladeShape(local))
   cut  = max(cut, 0.85·f)
@@ -428,11 +469,14 @@ col  = mix(root (0.035, 0.095, 0.03), mid (0.13, 0.33, 0.075), smoothstep(0, 0.5
 col  = mix(col, tip (0.46, 0.67, 0.2), smoothstep(0.45, 1, t))
 col  = mix(col·(0.72, 0.98, 0.95), col·(1.22, 1.06, 0.62), hue)        blue-green ↔ yellow-green
 col *= 0.74 + 0.5·tuftTone
-col  = mix(col, straw·(0.35 + 0.65t), 0.85·dry)
+col  = mix(col, straw·(0.35 + 0.65t), 0.85·dry)                        per-blade dryness
 col *= 0.86 + 0.14·smoothstep(0, 0.5, |side|)                          darker midrib
 col += (0.1, 0.13, 0.035) · sheen · smoothstep(0.15, 1, t)
 col  = mix(col, straw, 0.8·smoothstep(0.6, 1, cut)·smoothstep(0.5, 1, t))   pale fresh-cut ends
-col *= brightness                                                      Blade tuning
+if uDry > 0:                                                           the season, §22
+  s  = uDry·smoothstep(0.1, 0.75, t)·(0.55 + 0.75·tuftTone)            from the tips down, unevenly per tuft
+  col = mix(col, (0.62, 0.52, 0.29)·(0.7 + 0.5t), clamp(s, 0, 0.95))
+col *= mix(0.66, 1, cloud) · brightness                                cloud shadow, then Blade tuning
 out  = lit(col, glow), alpha 1
 ```
 
@@ -704,6 +748,9 @@ The sun is rotated into the blade's frame: `sun = normalize(light₂·0.55·shad
 | dragonfly | 2 / 1 | 0.20–0.24 |
 | bee | 6 / 3 | 0.095–0.115 |
 | firefly | 16 / 8 | 0.09–0.14 |
+| moth | 3 / 2 | 0.15–0.20 |
+
+Kinds are numbered 0 butterfly, 1 dragonfly, 2 firefly, 3 bee, 4 moth, and 40 is room for all of them at once. `stats().crittersAbroad` counts how many of each kind are actually out, in that order — a critter scaled to nothing still sits in the buffer, and that is the difference worth being able to see.
 
 ### Butterflies, dragonflies and bees
 
@@ -749,6 +796,12 @@ glow  = smoothstep(0.5, 1, night) · (0.3 + 0.7·blink) · mask(x)
 ```
 
 The first 16 positions and glows go into `uFly`. The wind pass turns them into light on the ground, `Σ glowᵢ·exp(−2.6·d²)`, and plants add `c·(1.5, 1.6, 0.6)·light` (see `lit` in §15). A firefly sprite is `(0.85·e^(−7r²) + e^(−60r²))·glow`.
+
+### Moths
+
+A moth flies and weaves like a butterfly — the same states, the same wandering targets, the same `0.32` wind drift, the same slow wing beat — and is the one critter that keeps the opposite hours. Everything else fades out as it gets dark by `1 − smoothstep(0.5, 0.85, night)`; a moth fades **in** by `smoothstep(0.3, 0.75, night)`, so by day it costs nothing beyond its slot in the buffer.
+
+It's drawn (`CRITTER_FRAG`, `vKind.x > 3.5`) as two overlapping ellipses per side held flat rather than raised: a forewing at `(0.46, 0.2)` with radii `(0.5, 0.4)` and a hind wing at `(0.34, −0.3)` with radii `(0.38, 0.3)`, over a narrow body. Three pale grey-brown bodies are picked by seed, darkened towards the wing edge, with a lighter dusty band across the forewing. Its shadow is the softest of any critter's, at alpha 0.22.
 
 ## 14. Weather
 
@@ -819,6 +872,7 @@ gantt
 ```
 blend     = smoothstep(0, 1, (position − startᵢ) / (startᵢ₊₁ − startᵢ))     across the whole segment
 value    += (mix(phaseᵢ, phaseᵢ₊₁, blend) − value)·(1 − e^(−2.2dt))       eased, so a jump fades over a second or two
+uTint     = phase tint · season tint                                     the hour and the year, both at once (§22)
 uLight    = (cos angle, sin angle)                                       shadows fall along −uLight
 reported  = blend < 0.5 ? i : i + 1                                      the dot shown as current
 ```
@@ -978,8 +1032,181 @@ stateDiagram-v2
 
 **Sound:** browsers only allow audio after a user gesture. So the first `pointerdown` or `keydown` anywhere (capture phase) calls `setSound(true)`, and the toggle mutes and unmutes from then on. If Web Audio is missing, the button is hidden.
 
-**Scythe:** the toggle calls `setTool`, shows "Sweep to mow · Esc to put it away" for 1.8 s, and Esc puts the scythe down.
+**Tools:** the control bar holds the camera button first, then a divider, then one button per tool — hand, scythe, gust and water (§23). Each calls `setTool`, shows its own hint for 1.8 s, and Esc puts whatever is held away.
 
-**Blade tuning** (`BladeTuning.jsx`): a top-right toggle opens five range inputs and "Reset defaults". `App` keeps the values in state and passes them to `setBlades` on every change. It also re-applies them when the engine is recreated.
+**Blade tuning** (`BladeTuning.jsx`): a top-right toggle opens the four seasons, the four blade presets, five range inputs, "Reset defaults", the seed box with Shuffle, "Copy link to this meadow" and "Save as poster". `App` keeps the values in state and passes them to `setBlades` on every change, saves them to `localStorage` under `meadow-blades`, and re-applies them when the engine is recreated.
 
 **Styles** (`meadow.css`): the controls are absolutely placed pills, with larger touch targets on coarse pointers. With reduced motion the phase dots and scythe are hidden, because the engine shows a still frame.
+
+**Debug overlay** (`DebugOverlay.jsx`): `?debug` puts the engine on `window.__meadow` and shows a readout in the corner, polled from `stats()` four times a second — frame time and fps, draw calls and triangles, blades placed and drawn, flowers, petals, critters out by kind, quality steps, wind, phase, season, tool, the camera's energy and gust, the keyboard cursor, and the live finger read with its `reach` ratios (§24).
+
+## 21. Seeds and shareable links
+
+Every plant's position, height, tone and tilt comes out of one 32-bit number, so a meadow is completely described by its seed plus the handful of settings on the panel. `urlState.js` puts that description in the query string; nothing in it touches the engine, so a hand-edited link can only ever be clamped, never break the page.
+
+| Key | Means | Left out when |
+| --- | --- | --- |
+| `seed` | The seed, as a number | It's `20261116` |
+| `season` | `spring`, `summer`, `autumn`, `winter` | It's summer |
+| `phase` | `dawn`, `midday`, `golden-hour`, `dusk`, `night` | No phase is locked |
+| `w`, `f`, `t`, `c`, `b` | width, fullness, tip taper, curl, brightness, to 3 decimals | Within 1e-9 of the default |
+
+- `normaliseSeed(value)` takes a number as it is, and hashes a word with FNV-1a (`h = 2166136261`, then `h = imul(h ^ charCode, 16777619)`) so `?seed=spring` is a seed as much as `?seed=42` is. Anything unusable falls back to the default.
+- A value outside a slider's range is clamped to it by `clampBlade`, and an unknown season or phase name is ignored rather than refused.
+- Defaults are omitted from the query, so a link to the meadow as it ships is just the bare URL.
+- `syncUrl` keeps the address bar in step with `history.replaceState`, which adds no history entries, so Back still leaves the page. Copying the URL out of the address bar works exactly as the button does.
+- `readUrlState` also reports `hasSeed` and `hasBlades`, so a caller can tell "the default" apart from "spelled out as the default".
+- `?camera=off` keeps the camera off for a link (§24), and `?debug` turns on the readout. Neither is part of the shareable state.
+
+## 22. Seasons
+
+A second axis beside the time of day. Summer is exactly the meadow that ships — tint of one, flowers unscaled, nothing dried — so the default is unchanged and every other season is a departure from it.
+
+| Season | Tint | Flowers | Dry |
+| --- | --- | --- | --- |
+| spring | (0.96, 1.03, 0.95) | ×1.45 | 0 |
+| summer | (1, 1, 1) | ×1 | 0 |
+| autumn | (1.09, 0.94, 0.76) | ×0.5 | 0.55 |
+| winter | (0.87, 0.92, 1.02) | ×0.1 | 0.82 |
+
+Three knobs, all of which the field already had:
+
+- **Tint** multiplies the hour's tint into `uTint` (§15), so a golden hour in autumn is both at once rather than one replacing the other.
+- **Flowers** scales `FLOWER_DENSITY` per type (§4). That's decided when flowers are placed, so `setSeason` re-lays the meadow — off the same seed, so the grass comes back identically and only the flowers change.
+- **Dry** goes into `uDry` and mixes the blades towards straw from the tips down (§6), weighted by each tuft's own tone so the field dries unevenly rather than as one flat wash.
+
+Nothing else in the engine knows about the year: the weather, the critters and the day cycle run exactly as before.
+
+## 23. Tools: gust and water
+
+`TOOLS` is `['hand', 'scythe', 'gust', 'water']`. Both new tools reuse a field that was already there rather than adding one.
+
+**Gust** is the push field with a wider radius and more weight behind it, so the pointer blows the grass flat instead of parting it:
+
+```
+uRadius   eases towards 2.4 instead of 0.95, at rate 6
+uStrength = brush · 2.6     (the hand is 1; with the scythe out, 0.5)
+held down: a ring burst of (2.6, 0.85, radius 5) every 0.45 s, with a puff
+```
+
+**Water** is a soak stamped into the cut field (§5), radius 0.85, which runs the 8-second regrow wait down 14× faster and then pulls the cut amount down at 0.85 per second — so mown ground comes back in seconds instead of the best part of a minute:
+
+```
+waterAmount += ((watering ? (down ? 1 : 0.45) : 0) − waterAmount)·(1 − e^(−7dt))
+uWater = (pointer.x, pointer.y, 0.85, waterAmount)        w = 0 switches the whole branch off
+```
+
+Putting a tool away doesn't snap either of them off: the radius and the soak ease back on their own in `updateInteraction`, because a watered patch drying out over a moment looks right and a cut does not.
+
+## 24. Other ways in: keyboard, camera, hands
+
+The meadow's whole interaction used to be a pointer sweeping over the canvas. Three more ways in feed the same virtual pointer, so brushing, picking, the vortex and every tool work identically through all of them.
+
+**Precedence.** A real pointer always wins. The keyboard takes over 400 ms after the last pointer event, and the camera 1200 ms after it — long enough that a mouse put down for a moment doesn't hand control away mid-stroke.
+
+```mermaid
+flowchart TD
+  P["pointer event in the last 400 ms?"] -- yes --> Ptr["the mouse or finger drives"]
+  P -- no --> K{"keyboard cursor active?"}
+  K -- yes --> Key["arrow keys drive"]
+  K -- no --> M{"over 1200 ms since a pointer,<br/>and the camera is on?"}
+  M -- yes --> Cam["movement or a hand drives"]
+  M -- no --> Idle["nothing drives"]
+```
+
+### Keyboard (`keyboardPointer.js`)
+
+`createKeyboardCursor()` is the state machine on its own, with no DOM in it. Arrow keys or WASD move at 0.42 of the view per second, ×2.3 with shift, clamped to ±0.5 of the view. Diagonals are normalised by `1/|d|`, so they travel at the same speed as the straight directions rather than faster. Space or Enter presses — held, that's a vortex, exactly as holding the mouse down is. Escape resets to the middle and reports `null`, which releases the meadow.
+
+The wrapper never steals a key from somebody typing in the seed box (it ignores events from inputs, textareas, selects and contenteditable) or from a browser shortcut (meta, ctrl or alt held). Its rAF loop stops itself as soon as nothing is held and nothing is pressed. A step with a non-finite `dt` — a tab waking up, a first frame with no previous timestamp — is treated as zero rather than teleporting the cursor.
+
+### Camera motion (`camera.js`)
+
+Each frame is drawn mirrored into a 48 × 36 canvas, converted to luma (`0.299r + 0.587g + 0.114b`), compared with the frame before it and thrown away. No model, no network, nothing stored.
+
+```
+diff  = |luma − previous| per cell,  counted only where diff ≥ 0.055
+still unless at least 5 cells moved
+cx    = Σ diff·x / Σ diff / (47) − 0.5,   cy = 0.5 − Σ diff·y / Σ diff / (35)
+energy = min(1, Σ diff / (48·36) · 11)              normalised, so distance from the camera doesn't matter
+smooth += (c − smooth)·(1 − e^(−9dt))               a flicker in one corner can't teleport the gust
+dx, dy = (smooth − last) / dt
+```
+
+Sampled at 30 Hz. The engine turns that into a gust on top of whatever the weather is doing (§14), building fast and falling away slowly, and leans the wind the way the hand went:
+
+```
+want        = present ? min(1, energy·1.4) : 0
+motionGust += (want − motionGust)·(1 − e^(−dt·(rising ? 4.5 : 0.7)))
+if travelling over 0.35: windHeading turns towards atan2(dy, dx) at rate 2.2·motionGust
+strength    = min(1.7, strength + motionGust·1.05)
+```
+
+When no pointer has been used for 1200 ms, the centre of the movement also becomes the pointer, so waving brushes the grass where your hand is.
+
+### Hand gestures (`gestures.js`)
+
+The one part of the project that needs more than arithmetic: counting fingers from a picture isn't something a frame difference can do. MediaPipe's hand landmarker returns 21 points per hand; everything after that is plain maths here, and is tested as such. The runtime and model are fetched from a CDN the first time gestures are switched on — about 10 MB, cached afterwards — imported lazily so none of it is in the bundle a normal visit downloads. Nothing is uploaded. If the fetch fails the camera stays on with motion-only wind and says so.
+
+**Counting.** Measured on MediaPipe's **world** landmarks, which are in metres about the hand's own centre. Image landmarks are normalised separately across the width and the height, which stretches a hand held upright and moves every ratio with it.
+
+```
+finger up:  |wrist → tip| / |wrist → pip| ≥ 1.18          a straight finger reaches about half as far again
+thumb out:  |tip → pinky knuckle| / |ip joint → pinky knuckle| ≥ 1.05
+```
+
+The thumb needs its own test because it doesn't curl into the palm, it folds across it: reach from the wrist says nothing about it, since a tucked thumb is still further out than its own knuckle. What does change is which side of its own joint the tip sits on relative to the little finger. Judging it like a finger counts a tucked thumb as up, which reads every fist as "one".
+
+**Settling.** `createGestureSmoother(4)` holds a gesture back until it has been read 4 times running, so a hand passing through the frame changes nothing. The reader runs at 20 Hz, with `numHands: 1`, the GPU delegate where it exists and the CPU where it doesn't.
+
+**What each gesture does.** Every one does something none of the others do:
+
+| Gesture | Fingers up | Effect |
+| --- | --- | --- |
+| fist | 0 | Stops the clock (`setFrozen(true)`): day, weather, grass, critters and petals in mid-air all hold, and the meadow carries on being drawn |
+| one | 1 | The hand |
+| two | 2 | The scythe |
+| three | 3 | The gust |
+| four | 4 | The watering can |
+| open palm | 5 | On to the next time of day |
+
+`gestureAction(gesture, current)` returns `{ tool, frozen, trigger }`. The first two are state and hold for as long as the gesture does; `trigger` is a one-shot the caller fires only when the gesture has just changed, or a raised palm would race through the whole day in a second. An unrecognised gesture, or no hand at all, changes nothing. The hand's palm position keeps steering the meadow while it gestures, as movement does on its own.
+
+**Starting.** The camera starts itself on load, in gesture mode. Browsers that won't hand over a camera without a user gesture report `needs-gesture`, and the next click or key anywhere on the page retries. Switching it off is remembered in `localStorage` under `meadow-camera`, so nobody is asked twice, and `?camera=off` keeps it off for a link. The preview sits above the control bar with the live finger read beside it, so a misread is visible rather than mysterious.
+
+## 25. Posters
+
+`poster(scale)` returns the meadow as it stands as a PNG data URL, rendered at `scale` × the screen's own pixel ratio and capped at what the GPU will give:
+
+```
+want  = clamp(scale, 1, 4) · min(devicePixelRatio, 2)
+limit = maxTextureSize / max(w, h) in CSS pixels
+ratio = clamp(want, 1, limit)
+```
+
+The canvas is created without `preserveDrawingBuffer`, because keeping every frame around costs memory for nothing. So the pixel ratio is raised, the frame is drawn and read in the same turn — before the browser composites and clears it — and the ratio is put back in a `finally`, with a re-render, so a failed read can't leave the page at poster size. The background is transparent outside the painted frame, so the PNG drops onto anything. The filename carries the seed and the time of day (`meadow-1676751724-midday.png`), and the link in the address bar brings that meadow back.
+
+## 26. Tests and CI
+
+```
+npm test            unit tests (vitest)
+npm run test:browser  build, serve dist, drive headless Chromium
+```
+
+**Unit tests** (`test/`, 301 across 6 files) cover the parts that are plain maths:
+
+| File | Covers |
+| --- | --- |
+| `noise.test.js` | Seeded PRNG determinism and distribution, pinned values for the shipped seed, value noise bounds and continuity, fbm range, smoothstep edges, and `simplex()` against `glslOracle.js` |
+| `glslOracle.js` | Not a test: a literal line-by-line transliteration of the GLSL `snoise()`, as an independent oracle for the hand-optimised CPU `simplex()`. They have to agree to within 1e-9 |
+| `shaders.test.js` | Every GLSL string: balanced delimiters, no duplicate uniform, varying or function declarations, every declared uniform used, varyings matching across each vert/frag pair |
+| `urlState.test.js` | Round-tripping, clamping, defaults omitted, malformed links |
+| `camera.test.js` | The motion tracker against synthetic frames |
+| `keyboardPointer.test.js` | The cursor state machine |
+| `gestures.test.js` | `classifyHand` on synthetic hands, the smoother, and that no two gestures share an effect |
+
+One hole came out of this: `smoothstep` returned NaN when its two edges were equal. Two call sites compute an edge from a lifetime and so could collapse to zero width — `smoothstep(flight·0.75, flight, age)` for petals and `smoothstep(0, life·0.85, age)` for clippings — but both loops `continue` on `life <= 0` before reaching them, so neither was reachable in the running meadow. The guard returns the step's limit rather than NaN, which makes the function safe to call with computed edges; it did not fix a live defect.
+
+**Browser smoke test** (`test/smoke.mjs`, 59 checks) builds the site, serves `dist` on an ephemeral port and drives headless Chromium — `--use-angle=metal` on macOS, SwiftShader on CI — with a fake camera device. It asserts no page errors, no shader compile or link failures and no unexpected 404s, then drives the real UI: sliders and presets, seeds and share links, the camera and its fallback when the CDN is unreachable, the keyboard cursor, each tool, the poster, the seasons, and the critters out by day and by night. Things that can't be eyeballed from a screenshot are checked through `stats()` instead.
+
+**CI** (`.github/workflows/ci.yml`): on every pull request and every push to `main` — node 20, `npm ci`, `npm test`, `npm run build`, then Chromium and the smoke test, uploading `01-meadow/dist` as an artifact. A new push cancels the run still going for the old commit.
