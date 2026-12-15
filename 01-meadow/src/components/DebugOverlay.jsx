@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 const pct = (v) => `${Math.round(v * 100)}%`
 const deg = (radians) => `${Math.round(((radians * 180) / Math.PI + 360) % 360)}°`
 
-export function DebugOverlay({ read }) {
+export function DebugOverlay({ read, gesture }) {
   const [stats, setStats] = useState(null)
   const frame = useRef(0)
 
@@ -35,11 +35,23 @@ export function DebugOverlay({ read }) {
     ['phase', `${stats.phase.index} ${stats.phase.locked ? 'locked' : 'running'} · night ${pct(stats.phase.night)}`],
     ['wind', `${deg(stats.wind.angle)} · ${pct(stats.wind.strength)} · bands ${pct(stats.wind.bands)}`],
     ['heard', pct(stats.wind.gust)],
-    ['tool', `${stats.tool.on ? 'scythe' : 'hand'}${stats.tool.vortex > 0.02 ? ` · vortex ${pct(stats.tool.vortex)}` : ''}`],
+    ['tool', [
+      stats.tool.name,
+      stats.tool.vortex > 0.02 && `vortex ${pct(stats.tool.vortex)}`,
+      stats.tool.water > 0.02 && `water ${pct(stats.tool.water)}`,
+      stats.frozen && 'frozen',
+    ].filter(Boolean).join(' · ')],
     ['camera', stats.motion.on
       ? `${stats.motion.driving ? 'driving' : 'waiting'} · ${stats.motion.present ? 'movement' : 'still'} · energy ${pct(stats.motion.energy)} · gust ${pct(stats.motion.gust)}`
       : 'off'],
   ]
+
+  // The raw measurement behind each finger decision. Thresholds for hand shape only settle against real hands,
+  // and these are the numbers that settle them.
+  const reach = gesture?.reach && Object.keys(gesture.reach).length
+    ? Object.entries(gesture.reach).map(([finger, value]) => `${finger[0]}${value.toFixed(2)}`).join(' ')
+    : null
+  if (reach) rows.push(['hand', `${gesture.raw} · ${reach}`])
 
   return (
     <aside className="debug" aria-label="Engine stats">

@@ -47,6 +47,9 @@ export default function App() {
   const [keyHint, setKeyHint] = useState(false)
   const [cameraMode, setCameraMode] = useState('motion') // 'motion' | 'gestures'
   const [gesture, setGesture] = useState('none')
+  // What the reader actually saw this frame, before the hold-before-acting smoothing. Shown so a misread is
+  // something you can see and report rather than guess at.
+  const [gestureRead, setGestureRead] = useState(null)
   const [cameraNotice, setCameraNotice] = useState(null) // e.g. the hand reader would not load
   const cameraRef = useRef(null)
   const gestureRef = useRef(null)
@@ -126,6 +129,7 @@ export default function App() {
     const meadow = meadowRef.current
     if (!meadow) return
     setGesture(sample.gesture)
+    setGestureRead({ raw: sample.raw, fingers: sample.fingers, extended: sample.extended, reach: sample.reach })
     const now = { tool: meadow.getTool(), frozen: meadow.stats().frozen }
     const next = gestureAction(sample.gesture, now)
     if (next.frozen !== now.frozen) meadow.setFrozen(next.frozen)
@@ -150,6 +154,7 @@ export default function App() {
       setCameraState('off')
       setCameraNotice(null)
       setGesture('none')
+      setGestureRead(null)
       // Switching it off by hand is remembered, so nobody is asked for a camera twice over.
       try {
         localStorage.setItem(CAMERA_KEY, 'off')
@@ -310,11 +315,11 @@ export default function App() {
             shareUrl={shareUrl}
             onPoster={onPoster}
           />
-          <CameraHud camera={{ state: cameraState, mode: cameraMode, notice: cameraNotice, gesture, previewRef }} />
+          <CameraHud camera={{ state: cameraState, mode: cameraMode, notice: cameraNotice, gesture, read: gestureRead, previewRef }} />
           <p className={`keys${keyHint ? ' on' : ''}`} aria-live="polite">
             Arrow keys move · space brushes · Esc lets go
           </p>
-          {DEBUG && <DebugOverlay read={readStats} />}
+          {DEBUG && <DebugOverlay read={readStats} gesture={gestureRead} />}
         </>
       )}
     </main>

@@ -24,6 +24,16 @@ export function CameraHud({ camera }) {
       {live && <div ref={camera.previewRef} className="camera-hud-preview" />}
 
       {live && camera.mode === 'gestures' && (
+        <p className="camera-hud-read">
+          {camera.read?.extended?.length
+            ? `${camera.read.fingers} up · ${camera.read.extended.join(', ')}`
+            : camera.read?.raw === 'fist'
+              ? 'fist'
+              : 'no hand'}
+        </p>
+      )}
+
+      {live && camera.mode === 'gestures' && (
         <ul className="camera-hud-gestures">
           {Object.entries(GESTURE_ACTIONS).map(([name, action]) => (
             <li key={name} className={camera.gesture === name ? 'on' : undefined}>{action.label}</li>

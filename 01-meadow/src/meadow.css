@@ -510,6 +510,12 @@ body:has(.meadow.framed) {
   transform: scaleX(-1);
 }
 
+.camera-hud-read {
+  margin-top: 7px;
+  font-variant-numeric: tabular-nums;
+  color: #cdee9c;
+}
+
 .camera-hud-gestures {
   margin-top: 7px;
   line-height: 1.55;

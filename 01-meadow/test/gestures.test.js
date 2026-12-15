@@ -7,28 +7,41 @@ import { GESTURE_ACTIONS, TOOLS, gestureAction } from '../src/meadow/settings.js
 
 const FINGER_ORDER = ['thumb', 'index', 'middle', 'ring', 'pinky']
 
-// A hand pointing up the screen from a wrist at the origin. A straight finger reaches well past its knuckle; a
-// curled one stops short of it, which is what a real curled finger does.
-function hand(extended = [], { spread = 0.08, rotate = 0 } = {}) {
+/**
+ * A hand built the way MediaPipe numbers one, with the chosen fingers straight and the rest curled.
+ *
+ * The thumb is modelled the way a real thumb moves, because that is where the first attempt at this went wrong:
+ * it does not curl down into the palm like the fingers, it folds sideways across it. Held out, it sits away from
+ * the little finger; tucked, its tip comes across towards the pinky knuckle, while staying as far from the wrist
+ * as ever. A model that curls the thumb like a finger would let a broken classifier pass.
+ */
+function hand(extended = [], { spread = 0.08, rotate = 0, scale = 1 } = {}) {
   const points = new Array(21)
-  points[0] = { x: 0, y: 0, z: 0 }
 
   const place = (index, across, along) => {
-    const x = across * Math.cos(rotate) - along * Math.sin(rotate)
-    const y = across * Math.sin(rotate) + along * Math.cos(rotate)
+    const x = (across * Math.cos(rotate) - along * Math.sin(rotate)) * scale
+    const y = (across * Math.sin(rotate) + along * Math.cos(rotate)) * scale
     points[index] = { x, y, z: 0 }
   }
 
-  FINGER_ORDER.forEach((name, i) => {
-    const across = (i - 2) * spread
+  place(0, 0, 0) // wrist
+
+  // Thumb: out to the left of the palm, or folded across it to the right.
+  const thumbOut = extended.includes('thumb')
+  place(1, -0.1, 0.1) // cmc
+  place(2, -0.17, 0.2) // mcp
+  place(3, thumbOut ? -0.3 : -0.04, thumbOut ? 0.3 : 0.3) // ip
+  place(4, thumbOut ? -0.42 : 0.12, thumbOut ? 0.42 : 0.33) // tip, across the palm when tucked
+
+  // The four fingers, curling down towards the palm when not held up.
+  ;['index', 'middle', 'ring', 'pinky'].forEach((name, i) => {
+    const across = (i - 1) * spread
     const up = extended.includes(name)
-    const base = 4 * i + 1
-    const knuckleAt = 0.5
-    // mcp, pip, dip, tip — the tip beyond the knuckle when straight, short of it when curled
-    place(base, across, 0.25)
-    place(base + 1, across, knuckleAt)
-    place(base + 2, across, up ? 0.72 : 0.42)
-    place(base + 3, across, up ? 0.95 : 0.3)
+    const base = 5 + i * 4
+    place(base, across, 0.5) // mcp — the knuckle row
+    place(base + 1, across, 0.68) // pip
+    place(base + 2, across, up ? 0.86 : 0.6) // dip
+    place(base + 3, across, up ? 1.0 : 0.45) // tip, back level with the knuckles when curled
   })
 
   return points
