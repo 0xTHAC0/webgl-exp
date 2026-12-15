@@ -1789,6 +1789,33 @@ export function createMeadow(container, canvas, options = {}) {
       view: { w: viewW, h: viewH },
     }),
     /**
+     * A PNG of the meadow as it stands, as a data URL, rendered at `scale` times the screen's own pixel ratio.
+     *
+     * The canvas is created without preserveDrawingBuffer, because keeping every frame around costs memory for
+     * nothing. So the frame is drawn and read in the same turn, before the browser composites and clears it.
+     * The scale is capped at what the GPU will actually give us.
+     */
+    poster(scale = 2) {
+      const want = Math.max(1, Math.min(4, scale)) * Math.min(window.devicePixelRatio || 1, 2)
+      const longest = Math.max(canvas.clientWidth, canvas.clientHeight)
+      const limit = (renderer.capabilities.maxTextureSize || 4096) / Math.max(1, longest)
+      const ratio = Math.max(1, Math.min(want, limit))
+
+      const before = pixelRatio
+      try {
+        pixelRatio = ratio
+        renderer.setPixelRatio(ratio)
+        resize(false)
+        render()
+        return canvas.toDataURL('image/png')
+      } finally {
+        pixelRatio = before
+        renderer.setPixelRatio(before)
+        resize(false)
+        render()
+      }
+    },
+    /**
      * Drive the meadow from the arrow-key cursor (see keyboardPointer.js), or null when the keyboard lets go.
      * A sample is { x, y, down }, with x and y in -0.5..0.5 across the view.
      */

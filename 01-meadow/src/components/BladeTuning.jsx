@@ -29,7 +29,7 @@ const sameBlade = (a, b) => Object.keys(DEFAULT_BLADES)
   .every((key) => Math.abs((a?.[key] ?? 0) - (b?.[key] ?? 0)) < BLADE_LIMITS[key][2] / 2)
 
 export function BladeTuning({
-  settings, onChange, onReset, seed, onSeed, onShuffle, shareUrl, camera, onCamera,
+  settings, onChange, onReset, seed, onSeed, onShuffle, shareUrl, camera, onCamera, onPoster,
 }) {
   const [open, setOpen] = useState(false)
   const [draftSeed, setDraftSeed] = useState('')
@@ -110,6 +110,8 @@ export function BladeTuning({
           <button type="button" className="tuning-share" onClick={copyLink}>
             {copied ? 'Link copied' : 'Copy link to this meadow'}
           </button>
+
+          <button type="button" className="tuning-poster" onClick={onPoster}>Save a poster</button>
 
           <div className="tuning-camera">
             <button

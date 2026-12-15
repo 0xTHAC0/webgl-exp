@@ -214,6 +214,24 @@ const run = async () => {
   const letGo = await cam.evaluate(() => window.__meadow.stats().keyboard)
   check('escape lets go', letGo.on === false && letGo.down === false, JSON.stringify(letGo))
   check('keyboard control raised no errors', camErrors.length === 0, camErrors.join(' | '))
+
+  // The poster: a real PNG, bigger than the screen, and the meadow must look the same afterwards.
+  const ratioBefore = await cam.evaluate(() => window.__meadow.stats().pixelRatio)
+  const poster = await cam.evaluate(() => window.__meadow.poster(2))
+  const ratioAfter = await cam.evaluate(() => window.__meadow.stats().pixelRatio)
+  check('the poster is a PNG data URL', poster.startsWith('data:image/png;base64,'), poster.slice(0, 32))
+  check('the poster has real content in it', poster.length > 100000, `${Math.round(poster.length / 1024)} kB`)
+  check('the pixel ratio is put back afterwards', ratioBefore === ratioAfter, `${ratioBefore} -> ${ratioAfter}`)
+  const size = await cam.evaluate((url) => new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => resolve({ w: img.width, h: img.height })
+    img.onerror = () => resolve({ w: 0, h: 0 })
+    img.src = url
+  }), poster)
+  check('the poster is larger than the window', size.w > 1280, JSON.stringify(size))
+
+  await cam.locator('.tuning-toggle').click()
+  check('the poster button is offered', await cam.locator('.tuning-poster').count() === 1)
   await cam.close()
 
   // An arbitrary seed has to grow a meadow that is actually drawn — the layout loop can place nothing at all if a

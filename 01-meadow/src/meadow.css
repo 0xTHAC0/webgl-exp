@@ -385,7 +385,8 @@ body:has(.meadow.framed) {
 
 .tuning-seed-go,
 .tuning-seed-shuffle,
-.tuning-share {
+.tuning-share,
+.tuning-poster {
   padding: 5px 6px;
   color: inherit;
   font: inherit;
@@ -395,7 +396,8 @@ body:has(.meadow.framed) {
   cursor: pointer;
 }
 
-.tuning-share {
+.tuning-share,
+.tuning-poster {
   width: 100%;
   margin-top: 8px;
 }
@@ -513,7 +515,8 @@ body:has(.meadow.framed) {
 .tuning-seed input:focus-visible,
 .tuning-seed-go:focus-visible,
 .tuning-seed-shuffle:focus-visible,
-.tuning-share:focus-visible {
+.tuning-share:focus-visible,
+.tuning-poster:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }

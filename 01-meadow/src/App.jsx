@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createMeadow } from './meadow/createMeadow'
-import { DEFAULT_BLADES, normaliseBlades, normaliseSeed } from './meadow/settings.js'
+import { DEFAULT_BLADES, PHASES, normaliseBlades, normaliseSeed } from './meadow/settings.js'
 import { randomSeed, readUrlState, syncUrl, toShareUrl } from './meadow/urlState.js'
 import { startMotionCamera } from './meadow/camera.js'
 import { startKeyboardPointer } from './meadow/keyboardPointer.js'
@@ -102,6 +102,18 @@ export default function App() {
   const onShuffle = useCallback(() => onSeed(randomSeed()), [onSeed])
   const readStats = useCallback(() => meadowRef.current?.stats() ?? null, [])
 
+  // Save the meadow as it stands. The name carries the seed and the time of day, so the picture says which
+  // meadow it was and the link in the address bar brings that meadow back.
+  const onPoster = useCallback(() => {
+    const url = meadowRef.current?.poster(2)
+    if (!url) return
+    const when = PHASES[meadowRef.current.stats().phase.index]?.name.replace(/\s+/g, '-') ?? 'meadow'
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `meadow-${meadowRef.current.getSeed()}-${when}.png`
+    link.click()
+  }, [])
+
   // The camera is opt-in, off by default, and released the moment it is switched off or the page goes away.
   const onCamera = useCallback(async (wanted) => {
     if (!wanted) {
@@ -183,6 +195,7 @@ export default function App() {
             shareUrl={shareUrl}
             camera={{ state: cameraState, previewRef }}
             onCamera={onCamera}
+            onPoster={onPoster}
           />
           <p className={`keys${keyHint ? ' on' : ''}`} aria-live="polite">
             Arrow keys move · space brushes · Esc lets go
