@@ -53,6 +53,7 @@ export default function App() {
   const [cameraNotice, setCameraNotice] = useState(null) // e.g. the hand reader would not load
   const cameraRef = useRef(null)
   const gestureRef = useRef(null)
+  const lastGesture = useRef('none')
   const previewRef = useRef(null)
   const bladesRef = useRef(blades)
   bladesRef.current = blades
@@ -130,10 +131,22 @@ export default function App() {
     if (!meadow) return
     setGesture(sample.gesture)
     setGestureRead({ raw: sample.raw, fingers: sample.fingers, extended: sample.extended, reach: sample.reach })
+
     const now = { tool: meadow.getTool(), frozen: meadow.stats().frozen }
     const next = gestureAction(sample.gesture, now)
     if (next.frozen !== now.frozen) meadow.setFrozen(next.frozen)
     if (next.tool !== now.tool) setTool(meadow.setTool(next.tool))
+
+    // One-shots fire on the change, not every frame the gesture is held, or a raised palm would race through
+    // the whole day in a second.
+    if (sample.gesture !== lastGesture.current) {
+      lastGesture.current = sample.gesture
+      if (next.trigger === 'nextPhase') {
+        const from = meadow.stats().phase.index
+        meadow.setPhase((from + 1) % PHASES.length, true)
+      }
+    }
+
     // The hand still steers the meadow while it is gesturing, as it does with motion alone.
     meadow.setMotion({ x: sample.x, y: sample.y, present: sample.present, energy: 0.25, dx: 0, dy: 0 })
   }, [])
@@ -155,6 +168,7 @@ export default function App() {
       setCameraNotice(null)
       setGesture('none')
       setGestureRead(null)
+      lastGesture.current = 'none'
       // Switching it off by hand is remembered, so nobody is asked for a camera twice over.
       try {
         localStorage.setItem(CAMERA_KEY, 'off')

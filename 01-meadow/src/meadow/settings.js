@@ -34,26 +34,40 @@ export const BLADE_PRESETS = {
 export const TOOLS = ['hand', 'scythe', 'gust', 'water']
 
 /**
- * What each hand gesture does. Counting on your fingers picks a tool, a fist stops the clock, and an open hand
- * is the resting state where the meadow just follows your hand.
+ * What each hand gesture does.
+ *
+ * Counting on your fingers picks a tool, a fist stops the clock, and a flat palm sweeps the sky on to the next
+ * time of day. Every gesture does something the others do not: one finger and an open hand both used to mean
+ * "the hand", which made the open hand a gesture with no effect.
+ *
+ * `tool` and `freeze` describe a state and hold for as long as the gesture does. `once` fires on the change
+ * instead, so holding a palm up does not race through the day.
  */
 export const GESTURE_ACTIONS = {
-  fist: { freeze: true, label: 'Fist · freeze' },
-  one: { tool: 'hand', label: 'One finger · hand' },
+  fist: { freeze: true, label: 'Fist · stop time' },
+  one: { tool: 'hand', label: 'One · brush' },
   two: { tool: 'scythe', label: 'Two · scythe' },
   three: { tool: 'gust', label: 'Three · gust' },
   four: { tool: 'water', label: 'Four · water' },
-  open: { tool: 'hand', label: 'Open hand · wind' },
+  open: { once: 'nextPhase', label: 'Palm · next hour' },
 }
 
 /**
- * Turn a settled gesture into what the meadow should be doing: which tool is held and whether time is stopped.
- * An unrecognised gesture, or no hand at all, changes nothing — it reports back what it was already given.
+ * Turn a settled gesture into what the meadow should be doing.
+ *
+ * Returns { tool, frozen, trigger }: the first two are the state to hold, and `trigger` is a one-shot the caller
+ * should act on only when the gesture has just changed. An unrecognised gesture, or no hand at all, changes
+ * nothing — it reports back what it was already given.
  */
 export function gestureAction(gesture, current = { tool: 'hand', frozen: false }) {
   const action = GESTURE_ACTIONS[gesture]
-  if (!action) return { tool: current.tool, frozen: current.frozen }
-  return { tool: action.tool ?? current.tool, frozen: !!action.freeze }
+  if (!action) return { tool: current.tool, frozen: current.frozen, trigger: null }
+  return {
+    tool: action.tool ?? current.tool,
+    // Anything that is not a fist lets the clock run again, including the one-shots.
+    frozen: !!action.freeze,
+    trigger: action.once ?? null,
+  }
 }
 
 // The seed the meadow ships with. Every plant's position, height, tone and tilt comes out of this one number, so

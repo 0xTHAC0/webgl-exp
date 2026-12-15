@@ -168,11 +168,41 @@ describe('gestureAction', () => {
     expect(gestureAction('four').tool).toBe('water')
   })
 
+  it('gives every gesture something of its own to do', () => {
+    // One finger and an open hand were both "the hand", which made the open hand a gesture with no effect.
+    const seen = new Set()
+    for (const [name, action] of Object.entries(GESTURE_ACTIONS)) {
+      const effect = JSON.stringify([action.tool ?? null, !!action.freeze, action.once ?? null])
+      expect(seen.has(effect), `${name} does the same as an earlier gesture`).toBe(false)
+      seen.add(effect)
+    }
+  })
+
+  it('sends the open palm on to the next hour rather than picking up a tool', () => {
+    const palm = gestureAction('open', { tool: 'scythe', frozen: false })
+    expect(palm.trigger).toBe('nextPhase')
+    // It leaves whatever is being held alone: it is about the sky, not the hands.
+    expect(palm.tool).toBe('scythe')
+  })
+
+  it('only fires a one-shot for the gesture that has one', () => {
+    for (const name of ['fist', 'one', 'two', 'three', 'four']) {
+      expect(gestureAction(name).trigger, name).toBe(null)
+    }
+  })
+
+  it('lets the clock run again for anything that is not a fist', () => {
+    for (const name of ['one', 'two', 'three', 'four', 'open']) {
+      expect(gestureAction(name, { tool: 'hand', frozen: true }).frozen, name).toBe(false)
+    }
+  })
+
   it('changes nothing for no hand or an unknown gesture', () => {
     const current = { tool: 'water', frozen: true }
-    expect(gestureAction('none', current)).toEqual(current)
-    expect(gestureAction('shaka', current)).toEqual(current)
-    expect(gestureAction(undefined, current)).toEqual(current)
+    const unchanged = { ...current, trigger: null }
+    expect(gestureAction('none', current)).toEqual(unchanged)
+    expect(gestureAction('shaka', current)).toEqual(unchanged)
+    expect(gestureAction(undefined, current)).toEqual(unchanged)
   })
 
   it('only ever names a tool the engine actually has', () => {
