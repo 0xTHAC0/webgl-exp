@@ -41,7 +41,8 @@ import * as GLSL from './shaders.js'
 import { fbm, seededRandom, simplex, smoothstep, valueNoise } from './noise.js'
 import { createMeadowAudio } from './audio.js'
 import {
-  BLADE_LIMITS, BLADE_PRESETS, DEFAULT_BLADES, DEFAULT_SEED, PHASES, TOOLS, normaliseBlades, normaliseSeed,
+  BLADE_LIMITS, BLADE_PRESETS, DEFAULT_BLADES, DEFAULT_SEASON, DEFAULT_SEED, PHASES, SEASONS, TOOLS,
+  normaliseBlades, normaliseSeed,
 } from './settings.js'
 
 const PX_PER_UNIT = 100
@@ -83,7 +84,10 @@ const PETAL_COLOURS = [
 ]
 
 // Re-exported so callers can keep importing the meadow's settings from here.
-export { PHASES, DEFAULT_BLADES, DEFAULT_SEED, BLADE_LIMITS, BLADE_PRESETS, TOOLS, normaliseSeed, normaliseBlades }
+export {
+  PHASES, SEASONS, DEFAULT_BLADES, DEFAULT_SEASON, DEFAULT_SEED, BLADE_LIMITS, BLADE_PRESETS, TOOLS,
+  normaliseSeed, normaliseBlades,
+}
 
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 
@@ -144,6 +148,7 @@ export function createMeadow(container, canvas, options = {}) {
   }
 
   let seed = normaliseSeed(options.seed)
+  let season = SEASONS[options.season] ? options.season : DEFAULT_SEASON
   const coarse = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760
   const maxBlades = coarse ? 18000 : 55000
   let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
@@ -239,6 +244,7 @@ export function createMeadow(container, canvas, options = {}) {
     uNightV,
     uMask: { value: whiteMask },
     uFrame: { value: frameRect },
+    uDry: { value: SEASONS[season].dry },
   }
   const material = (vertexShader, fragmentShader, settings = {}, uniforms = {}) => new ShaderMaterial({
     vertexShader,
@@ -465,7 +471,8 @@ export function createMeadow(container, canvas, options = {}) {
       typeList.push(type)
       petalScaleList.push(type === 2 ? 0.8 : (radius * flowerScale) / 0.1)
     }
-    FLOWER_DENSITY.forEach((perArea, type) => {
+    FLOWER_DENSITY.forEach((perAreaInSummer, type) => {
+      const perArea = perAreaInSummer * SEASONS[season].flowers
       const count = Math.round(area * perArea * (coarse ? 0.8 : 1))
       let accepted = 0
       let tries = 0
@@ -1169,7 +1176,9 @@ export function createMeadow(container, canvas, options = {}) {
     phase.shadow = approach(phase.shadow, a.shadow, b.shadow)
     phase.night = approach(phase.night, a.night, b.night)
     phase.cloud = approach(phase.cloud, a.cloud, b.cloud)
-    shared.uTint.value.set(phase.tint[0], phase.tint[1], phase.tint[2])
+    // The season's light sits on top of the hour's, so a golden hour in autumn is both at once.
+    const year = SEASONS[season].tint
+    shared.uTint.value.set(phase.tint[0] * year[0], phase.tint[1] * year[1], phase.tint[2] * year[2])
     shared.uLight.value.set(Math.cos(phase.angle), Math.sin(phase.angle))
     shared.uShadowLen.value = phase.shadowLen
     shared.uShadowAlpha.value = phase.shadow
@@ -1818,6 +1827,20 @@ export function createMeadow(container, canvas, options = {}) {
       return tool
     },
     getTool: () => tool,
+    /**
+     * Move the meadow through the year: an index into SEASONS. The light and the dried grass change at once;
+     * the flowers have to be laid out again, since how many come up is decided when they are placed.
+     */
+    setSeason(index) {
+      if (!SEASONS[index] || index === season) return season
+      season = index
+      shared.uDry.value = SEASONS[season].dry
+      buildLayout()
+      updatePhase(0, true)
+      render()
+      return season
+    },
+    getSeason: () => season,
     // Stop the clock, or start it again. Everything holds where it is; the meadow carries on being drawn.
     setFrozen(on) {
       frozen = !!on
@@ -1847,6 +1870,7 @@ export function createMeadow(container, canvas, options = {}) {
       motion: { on: motion.on, driving: motionDriving(), present: motion.present, energy: motion.energy, gust: motionGust },
       keyboard: { on: keyCursor.on, driving: keyDriving(), down: keyCursor.down, x: keyCursor.x, y: keyCursor.y },
       phase: { position: dayPosition, index: reportedPhase, locked: phaseLocked, night: phase.night },
+      season: { index: season, name: SEASONS[season].name, dry: shared.uDry.value },
       tool: { name: tool, on: toolOn, vortex, water: waterAmount },
       frozen,
       view: { w: viewW, h: viewH },

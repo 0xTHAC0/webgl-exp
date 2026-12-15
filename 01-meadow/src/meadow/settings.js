@@ -29,6 +29,22 @@ export const BLADE_PRESETS = {
   wheat: { width: 1.4, fullness: 4.2, tipTaper: 0.62, curl: 0.3, brightness: 1.22 },
 }
 
+/**
+ * The year, as a second axis beside the time of day.
+ *
+ * `tint` multiplies the light, `flowers` scales how many of each kind come up, and `dry` is how much of the grass
+ * has gone to straw. Summer is exactly the meadow that ships — tint of one, flowers unscaled, nothing dried —
+ * so the default is unchanged and every other season is a departure from it.
+ */
+export const SEASONS = [
+  { name: 'spring', tint: [0.96, 1.03, 0.95], flowers: 1.45, dry: 0 },
+  { name: 'summer', tint: [1, 1, 1], flowers: 1, dry: 0 },
+  { name: 'autumn', tint: [1.09, 0.94, 0.76], flowers: 0.5, dry: 0.55 },
+  { name: 'winter', tint: [0.87, 0.92, 1.02], flowers: 0.1, dry: 0.82 },
+]
+
+export const DEFAULT_SEASON = 1 // summer, the meadow as it ships
+
 // What the pointer can be holding. 'hand' brushes, 'scythe' mows, 'gust' blows the grass flat, 'water' makes cut
 // ground grow back in seconds instead of the best part of a minute.
 export const TOOLS = ['hand', 'scythe', 'gust', 'water']

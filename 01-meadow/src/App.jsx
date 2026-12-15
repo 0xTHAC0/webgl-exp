@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createMeadow } from './meadow/createMeadow'
-import { DEFAULT_BLADES, PHASES, gestureAction, normaliseBlades, normaliseSeed } from './meadow/settings.js'
+import {
+  DEFAULT_BLADES, PHASES, gestureAction, normaliseBlades, normaliseSeed,
+} from './meadow/settings.js'
 import { randomSeed, readUrlState, syncUrl, toShareUrl } from './meadow/urlState.js'
 import { startMotionCamera } from './meadow/camera.js'
 import { startGestureReader } from './meadow/gestures.js'
@@ -43,6 +45,7 @@ export default function App() {
   const [tool, setTool] = useState('hand')
   const [blades, setBlades] = useState(start.blades)
   const [seed, setSeed] = useState(start.seed)
+  const [season, setSeason] = useState(start.season)
   const [cameraState, setCameraState] = useState('off') // 'off' | 'starting' | 'on' | 'denied' | 'unavailable'
   const [keyHint, setKeyHint] = useState(false)
   const [cameraMode, setCameraMode] = useState('motion') // 'motion' | 'gestures'
@@ -63,6 +66,7 @@ export default function App() {
     const meadow = createMeadow(container, canvasRef.current, {
       framed: true,
       seed: start.seed,
+      season: start.season,
       onPhase: (index, locked) => setPhase({ index, locked }),
     })
     const stopMask = watchFrameMask(container, fallbackRef.current, (mask) => meadow?.setMask(mask))
@@ -97,8 +101,8 @@ export default function App() {
 
   // Keep the address bar showing the meadow on screen, so copying it from there works as well as the button does.
   useEffect(() => {
-    syncUrl({ seed, phase: phase.locked ? phase.index : null, blades })
-  }, [seed, phase, blades])
+    syncUrl({ seed, season, phase: phase.locked ? phase.index : null, blades })
+  }, [seed, season, phase, blades])
 
   const onTool = useCallback((next) => {
     setTool(meadowRef.current?.setTool(next) ?? 'hand')
@@ -110,6 +114,7 @@ export default function App() {
     setSeed(used ?? normaliseSeed(value))
   }, [])
   const onShuffle = useCallback(() => onSeed(randomSeed()), [onSeed])
+  const onSeason = useCallback((index) => setSeason(meadowRef.current?.setSeason(index) ?? index), [])
   const readStats = useCallback(() => meadowRef.current?.stats() ?? null, [])
 
   // Save the meadow as it stands. The name carries the seed and the time of day, so the picture says which
@@ -288,7 +293,7 @@ export default function App() {
     })
   }, [status])
 
-  const shareUrl = toShareUrl({ seed, phase: phase.locked ? phase.index : null, blades })
+  const shareUrl = toShareUrl({ seed, season, phase: phase.locked ? phase.index : null, blades })
 
   const className = ['meadow', 'framed', status === 'live' && 'live', status === 'static' && 'static', tool === 'scythe' && 'mowing']
     .filter(Boolean)
@@ -328,6 +333,8 @@ export default function App() {
             onShuffle={onShuffle}
             shareUrl={shareUrl}
             onPoster={onPoster}
+            season={season}
+            onSeason={onSeason}
           />
           <CameraHud camera={{ state: cameraState, mode: cameraMode, notice: cameraNotice, gesture, read: gestureRead, previewRef }} />
           <p className={`keys${keyHint ? ' on' : ''}`} aria-live="polite">

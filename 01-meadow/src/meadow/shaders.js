@@ -164,6 +164,7 @@ varying float vCloud;
 varying float vGlow;
 varying float vCut;
 uniform float uBladeBrightness;
+uniform float uDry;
 
 void main() {
   vec3 root = vec3(0.035, 0.095, 0.03);
@@ -182,6 +183,11 @@ void main() {
   col += vec3(0.1, 0.13, 0.035) * vSheen * smoothstep(0.15, 1.0, vT);
   // a fresh cut end is pale, like straw; it greens again as the blade grows back
   col = mix(col, vec3(0.66, 0.62, 0.34) * (0.8 + 0.25 * vTone.y), smoothstep(0.6, 1.0, vCut) * smoothstep(0.5, 1.0, vT) * 0.8);
+  // The year turning: grass goes to straw from the tips down, and unevenly, since vTone.y differs per tuft.
+  if (uDry > 0.0) {
+    float straw = uDry * smoothstep(0.1, 0.75, vT) * (0.55 + 0.75 * vTone.y);
+    col = mix(col, vec3(0.62, 0.52, 0.29) * (0.7 + 0.5 * vT), clamp(straw, 0.0, 0.95));
+  }
   col *= mix(0.66, 1.0, vCloud) * uBladeBrightness;
   gl_FragColor = vec4(lit(col, vGlow), 1.0);
 }

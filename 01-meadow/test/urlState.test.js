@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  BLADE_LIMITS, BLADE_PRESETS, DEFAULT_BLADES, DEFAULT_SEED, PHASES, clampBlade, normaliseBlades, normaliseSeed,
+  BLADE_LIMITS, BLADE_PRESETS, DEFAULT_BLADES, DEFAULT_SEASON, DEFAULT_SEED, PHASES, SEASONS,
+  clampBlade, normaliseBlades, normaliseSeed,
 } from '../src/meadow/settings.js'
 import { readUrlState, toQuery, toShareUrl } from '../src/meadow/urlState.js'
 
@@ -81,7 +82,12 @@ describe('blade settings', () => {
 describe('readUrlState', () => {
   it('gives the shipped meadow for an empty query', () => {
     expect(readUrlState('')).toEqual({
-      seed: DEFAULT_SEED, phase: null, blades: { ...DEFAULT_BLADES }, hasSeed: false, hasBlades: false,
+      seed: DEFAULT_SEED,
+      season: DEFAULT_SEASON,
+      phase: null,
+      blades: { ...DEFAULT_BLADES },
+      hasSeed: false,
+      hasBlades: false,
     })
   })
 
@@ -146,6 +152,44 @@ describe('toQuery', () => {
         expect(back.phase).toBe(phase)
         for (const key of Object.keys(DEFAULT_BLADES)) expect(back.blades[key]).toBeCloseTo(blades[key], 3)
       }
+    }
+  })
+})
+
+describe('seasons', () => {
+  it('ships summer, which must be the meadow as it was before seasons existed', () => {
+    const summer = SEASONS[DEFAULT_SEASON]
+    expect(summer.name).toBe('summer')
+    expect(summer.tint).toEqual([1, 1, 1])
+    expect(summer.flowers).toBe(1)
+    expect(summer.dry).toBe(0)
+  })
+
+  it('describes every season fully and sanely', () => {
+    for (const season of SEASONS) {
+      expect(season.tint).toHaveLength(3)
+      for (const channel of season.tint) expect(channel).toBeGreaterThan(0.5)
+      expect(season.flowers).toBeGreaterThan(0)
+      expect(season.dry).toBeGreaterThanOrEqual(0)
+      expect(season.dry).toBeLessThanOrEqual(1)
+    }
+  })
+
+  it('reads a season by name and ignores one it does not know', () => {
+    expect(readUrlState('?season=autumn').season).toBe(SEASONS.findIndex((s) => s.name === 'autumn'))
+    expect(readUrlState('?season=monsoon').season).toBe(DEFAULT_SEASON)
+    expect(readUrlState('?season=').season).toBe(DEFAULT_SEASON)
+  })
+
+  it('leaves summer out of a link and names the rest', () => {
+    expect(toQuery({ seed: DEFAULT_SEED, season: DEFAULT_SEASON, phase: null, blades: DEFAULT_BLADES })).toBe('')
+    expect(toQuery({ seed: DEFAULT_SEED, season: 3, phase: null, blades: DEFAULT_BLADES })).toBe('?season=winter')
+  })
+
+  it('round-trips every season', () => {
+    for (let season = 0; season < SEASONS.length; season++) {
+      expect(readUrlState(toQuery({ seed: DEFAULT_SEED, season, phase: null, blades: DEFAULT_BLADES })).season)
+        .toBe(season)
     }
   })
 })

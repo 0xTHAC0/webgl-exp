@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BLADE_LIMITS, BLADE_PRESETS, DEFAULT_BLADES } from '../meadow/settings.js'
+import { BLADE_LIMITS, BLADE_PRESETS, DEFAULT_BLADES, SEASONS } from '../meadow/settings.js'
 
 const SLIDERS = [
   ['fullness', 'Fullness'],
@@ -21,7 +21,7 @@ const sameBlade = (a, b) => Object.keys(DEFAULT_BLADES)
   .every((key) => Math.abs((a?.[key] ?? 0) - (b?.[key] ?? 0)) < BLADE_LIMITS[key][2] / 2)
 
 export function BladeTuning({
-  settings, onChange, onReset, seed, onSeed, onShuffle, shareUrl, onPoster,
+  settings, onChange, onReset, seed, onSeed, onShuffle, shareUrl, onPoster, season, onSeason,
 }) {
   const [open, setOpen] = useState(false)
   const [draftSeed, setDraftSeed] = useState('')
@@ -50,12 +50,26 @@ export function BladeTuning({
       </button>
       {open && (
         <section id="blade-tuning" className="tuning-panel" aria-label="Blade tuning">
+          <div className="tuning-presets" role="group" aria-label="Season">
+            {SEASONS.map((entry, index) => (
+              <button
+                key={entry.name}
+                type="button"
+                className="tuning-preset tuning-season"
+                aria-pressed={season === index}
+                onClick={() => onSeason(index)}
+              >
+                {entry.name[0].toUpperCase() + entry.name.slice(1)}
+              </button>
+            ))}
+          </div>
+
           <div className="tuning-presets" role="group" aria-label="Blade presets">
             {PRESETS.map(([key, label]) => (
               <button
                 key={key}
                 type="button"
-                className="tuning-preset"
+                className="tuning-preset tuning-blade-preset"
                 aria-pressed={sameBlade(settings, BLADE_PRESETS[key])}
                 onClick={() => onChange({ ...BLADE_PRESETS[key] })}
               >

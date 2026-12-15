@@ -4,7 +4,9 @@
 // Nothing here touches the engine: it reads and writes plain state, and App.jsx hands that state to createMeadow.
 // Anything missing or malformed is simply left at its default, so a hand-edited link can never break the page.
 
-import { DEFAULT_BLADES, DEFAULT_SEED, PHASES, clampBlade, normaliseSeed } from './settings.js'
+import {
+  DEFAULT_BLADES, DEFAULT_SEASON, DEFAULT_SEED, PHASES, SEASONS, clampBlade, normaliseSeed,
+} from './settings.js'
 
 // Short query keys, one per blade setting, so a shared link stays readable.
 const BLADE_KEYS = { w: 'width', f: 'fullness', t: 'tipTaper', c: 'curl', b: 'brightness' }
@@ -19,6 +21,7 @@ export function readUrlState(search = typeof location === 'undefined' ? '' : loc
   const params = new URLSearchParams(search)
   const state = {
     seed: DEFAULT_SEED,
+    season: DEFAULT_SEASON,
     phase: null,
     blades: { ...DEFAULT_BLADES },
     hasSeed: params.has('seed'),
@@ -26,6 +29,12 @@ export function readUrlState(search = typeof location === 'undefined' ? '' : loc
   }
 
   if (params.has('seed')) state.seed = normaliseSeed(params.get('seed'))
+
+  const wanted = params.get('season')
+  if (wanted) {
+    const index = SEASONS.findIndex((s) => s.name === wanted.toLowerCase())
+    if (index >= 0) state.season = index
+  }
 
   const phase = params.get('phase')
   if (phase) {
@@ -44,9 +53,10 @@ export function readUrlState(search = typeof location === 'undefined' ? '' : loc
 }
 
 /** Build the query string for a meadow, leaving out everything still at its default. */
-export function toQuery({ seed, phase, blades }) {
+export function toQuery({ seed, season, phase, blades }) {
   const params = new URLSearchParams()
   if (seed !== undefined && normaliseSeed(seed) !== DEFAULT_SEED) params.set('seed', String(normaliseSeed(seed)))
+  if (season !== undefined && season !== DEFAULT_SEASON && SEASONS[season]) params.set('season', SEASONS[season].name)
   if (phase !== null && phase !== undefined && PHASES[phase]) params.set('phase', phaseSlug(PHASES[phase].name))
   for (const [key, name] of Object.entries(BLADE_KEYS)) {
     const value = blades?.[name]

@@ -100,12 +100,12 @@ const run = async () => {
   check('reset restores the default blade', reset === before, `${after} -> ${reset}`)
 
   // A preset is just a point in the slider space, so picking one has to move the sliders and mark itself pressed.
-  await page.locator('.tuning-preset', { hasText: 'Wheat' }).click()
+  await page.locator('.tuning-blade-preset', { hasText: 'Wheat' }).click()
   const presetValue = await page.locator('.tuning-row output').first().textContent()
-  const pressed = await page.locator('.tuning-preset[aria-pressed="true"]').textContent()
+  const pressed = await page.locator('.tuning-blade-preset[aria-pressed="true"]').textContent()
   check('a preset moves the sliders', presetValue !== reset, `${reset} -> ${presetValue}`)
   check('the chosen preset shows as pressed', pressed === 'Wheat', String(pressed))
-  await page.locator('.tuning-preset', { hasText: 'Original' }).click()
+  await page.locator('.tuning-blade-preset', { hasText: 'Original' }).click()
 
   // The address bar has to follow the meadow on screen, because that is what a shared link is.
   await page.locator('.tuning-seed input').fill('spring')
@@ -263,6 +263,33 @@ const run = async () => {
   if (await cam.locator('.tuning-panel').count() === 0) await cam.locator('.tuning-toggle').click()
   check('the poster button is offered', await cam.locator('.tuning-poster').count() === 1)
   await cam.close()
+
+  // Seasons: the look has to actually change, and summer has to still be the meadow that shipped.
+  {
+    const read = async (query) => {
+      const p = await browser.newPage({ viewport: { width: 1000, height: 650 } })
+      await p.goto(`${url.replace(/\/$/, '')}/?debug&phase=midday&seed=7${query}`, { waitUntil: 'load' })
+      await p.waitForSelector('main.meadow.live', { timeout: 15000 })
+      await p.waitForTimeout(2200)
+      const out = await p.evaluate(() => ({ season: window.__meadow.stats().season, flowers: window.__meadow.stats().flowers }))
+      await p.close()
+      return out
+    }
+    const summer = await read('')
+    const autumn = await read('&season=autumn')
+    const winter = await read('&season=winter')
+    const spring = await read('&season=spring')
+
+    check('summer is the default and nothing is dried', summer.season.name === 'summer' && summer.season.dry === 0,
+      JSON.stringify(summer))
+    check('autumn dries the grass', autumn.season.dry > 0.4, `dry ${autumn.season.dry}`)
+    check('autumn thins the flowers', autumn.flowers < summer.flowers * 0.75,
+      `${summer.flowers} -> ${autumn.flowers}`)
+    check('winter nearly empties the meadow of flowers', winter.flowers < summer.flowers * 0.25,
+      `${summer.flowers} -> ${winter.flowers}`)
+    check('spring brings more flowers than summer', spring.flowers > summer.flowers,
+      `${summer.flowers} -> ${spring.flowers}`)
+  }
 
   // Moths are the one critter that is only out after dark, so the pair of readings is the behaviour itself.
   {
