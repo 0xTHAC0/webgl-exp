@@ -95,7 +95,63 @@ const run = async () => {
   await page.locator('.tuning-reset').click()
   const reset = await page.locator('.tuning-row output').first().textContent()
   check('reset restores the default blade', reset === before, `${after} -> ${reset}`)
+
+  // A preset is just a point in the slider space, so picking one has to move the sliders and mark itself pressed.
+  await page.locator('.tuning-preset', { hasText: 'Wheat' }).click()
+  const presetValue = await page.locator('.tuning-row output').first().textContent()
+  const pressed = await page.locator('.tuning-preset[aria-pressed="true"]').textContent()
+  check('a preset moves the sliders', presetValue !== reset, `${reset} -> ${presetValue}`)
+  check('the chosen preset shows as pressed', pressed === 'Wheat', String(pressed))
+  await page.locator('.tuning-preset', { hasText: 'Original' }).click()
+
+  // The address bar has to follow the meadow on screen, because that is what a shared link is.
+  await page.locator('.tuning-seed input').fill('spring')
+  await page.locator('.tuning-seed-go').click()
+  await page.waitForTimeout(400)
+  const seeded = new URL(page.url())
+  check('growing a named seed puts it in the URL', seeded.searchParams.has('seed'), seeded.search)
+
+  await page.locator('.tuning-seed-shuffle').click()
+  await page.waitForTimeout(400)
+  const shuffled = new URL(page.url())
+  check('shuffle grows a different meadow', shuffled.searchParams.get('seed') !== seeded.searchParams.get('seed'),
+    `${seeded.searchParams.get('seed')} -> ${shuffled.searchParams.get('seed')}`)
+
+  const shareLabel = await page.locator('.tuning-share').textContent()
+  check('the share button is offered', /copy link/i.test(shareLabel), String(shareLabel))
   await page.locator('.tuning-toggle').click()
+
+  // Reopening a shared link has to reproduce it exactly, which is the whole point of putting it in the URL.
+  const shared = `${url.replace(/\/$/, '')}/?seed=spring&phase=golden-hour&c=1.2&f=4`
+  const second = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  const sharedErrors = []
+  second.on('pageerror', (e) => sharedErrors.push(String(e)))
+  await second.goto(shared, { waitUntil: 'load' })
+  await second.waitForSelector('main.meadow.live', { timeout: 15000 })
+  await second.waitForTimeout(1200)
+  await second.locator('.tuning-toggle').click()
+  const values = await second.locator('.tuning-row output').allTextContents()
+  check('a shared link loads without errors', sharedErrors.length === 0, sharedErrors.join(' | '))
+  check('a shared link restores its blade settings', values[0] === '4.00' && values[3] === '1.20', values.join(' '))
+  const sharedSeed = new URL(second.url()).searchParams.get('seed')
+  check('a shared word seed resolves to a number', /^\d+$/.test(String(sharedSeed)), String(sharedSeed))
+
+  await second.close()
+
+  // An arbitrary seed has to grow a meadow that is actually drawn — the layout loop can place nothing at all if a
+  // seed interacts badly with the frame mask, and that failure is invisible to every check above.
+  for (const seedValue of ['1', '2', '4294967295', 'autumn']) {
+    const p = await browser.newPage({ viewport: { width: 900, height: 600 } })
+    const seedErrors = []
+    p.on('pageerror', (e) => seedErrors.push(String(e)))
+    await p.goto(`${url.replace(/\/$/, '')}/?seed=${seedValue}`, { waitUntil: 'load' })
+    await p.waitForSelector('main.meadow.live', { timeout: 15000 })
+    await p.waitForTimeout(1500)
+    const frame = await p.screenshot({ type: 'png' })
+    check(`seed "${seedValue}" grows a drawn meadow`, seedErrors.length === 0 && frame.length > 20000,
+      `${seedErrors.join(' | ') || `${frame.length} bytes`}`)
+    await p.close()
+  }
 
   // A frame that is one flat colour means nothing was drawn, whatever the console says.
   const shot = await page.screenshot({ type: 'png' })

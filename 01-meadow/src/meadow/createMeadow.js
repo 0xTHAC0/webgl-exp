@@ -40,6 +40,9 @@ import {
 import * as GLSL from './shaders.js'
 import { fbm, seededRandom, simplex, smoothstep, valueNoise } from './noise.js'
 import { createMeadowAudio } from './audio.js'
+import {
+  BLADE_LIMITS, BLADE_PRESETS, DEFAULT_BLADES, DEFAULT_SEED, PHASES, normaliseBlades, normaliseSeed,
+} from './settings.js'
 
 const PX_PER_UNIT = 100
 const BLADES_PER_UNIT2 = 265
@@ -53,7 +56,6 @@ const CUT_CELL = 0.12
 const REGROW_SECONDS = 42
 const SCYTHE_SIZE = 1
 const SCYTHE_REST_ANGLE = Math.PI / 2 - 0.3
-const MEADOW_SEED = 20261116
 const WIND_LAG_SECONDS = 2.1
 const DAY_SECONDS = 240
 const TAU = Math.PI * 2
@@ -80,16 +82,8 @@ const PETAL_COLOURS = [
   [0.95, 0.6, 0.76],
 ]
 
-export const PHASES = [
-  { name: 'dawn', at: 0, tint: [0.93, 0.77, 0.73], angle: 0.2, shadowLen: 2.2, shadow: 0.7, night: 0.12, cloud: 0.7 },
-  { name: 'midday', at: 0.22, tint: [1, 1, 1], angle: 2.1, shadowLen: 1, shadow: 1, night: 0, cloud: 1 },
-  { name: 'golden hour', at: 0.5, tint: [1.1, 0.9, 0.66], angle: 2.95, shadowLen: 2.4, shadow: 0.9, night: 0, cloud: 0.8 },
-  { name: 'dusk', at: 0.64, tint: [0.68, 0.58, 0.74], angle: 3.2, shadowLen: 2.6, shadow: 0.4, night: 0.5, cloud: 0.4 },
-  { name: 'night', at: 0.82, tint: [0.5, 0.6, 0.82], angle: 1.6, shadowLen: 1.4, shadow: 0.4, night: 1, cloud: 0.2 },
-]
-
-// Blade tuning. These defaults reproduce the original blade exactly.
-export const DEFAULT_BLADES = { width: 1, fullness: 2.4, tipTaper: 1, curl: 0, brightness: 1 }
+// Re-exported so callers can keep importing the meadow's settings from here.
+export { PHASES, DEFAULT_BLADES, DEFAULT_SEED, BLADE_LIMITS, BLADE_PRESETS, normaliseSeed, normaliseBlades }
 
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 
@@ -138,6 +132,7 @@ const dynamicAttribute = (count, size) =>
  * Grow a meadow on `canvas`, sized to `container`.
  * options.framed: the meadow sits in a watercolour frame supplied later through setMask().
  * options.onPhase(index, locked): called when the time of day changes.
+ * options.seed: which meadow to grow (defaults to DEFAULT_SEED, the one that ships).
  * Returns null when WebGL is unavailable.
  */
 export function createMeadow(container, canvas, options = {}) {
@@ -148,6 +143,7 @@ export function createMeadow(container, canvas, options = {}) {
     return null
   }
 
+  let seed = normaliseSeed(options.seed)
   const coarse = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760
   const maxBlades = coarse ? 18000 : 55000
   let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
@@ -370,7 +366,7 @@ export function createMeadow(container, canvas, options = {}) {
     const spanX = viewW + 0.4
     const spanY = viewH + 0.4
     const area = frameRect.z < 1e3 ? frameRect.z * frameRect.w : spanX * spanY
-    const rand = seededRandom(MEADOW_SEED)
+    const rand = seededRandom(seed)
 
     add(new PlaneGeometry(spanX + 2, spanY + 2), groundMaterial, -1)
     cutCols = Math.ceil(fieldRect.z / CUT_CELL)
@@ -1717,9 +1713,19 @@ export function createMeadow(container, canvas, options = {}) {
       resetBlade = true
       lastInteraction = performance.now()
     },
+    // Grow a different meadow. Accepts a number or a word; returns the seed actually used.
+    setSeed(value) {
+      const next = normaliseSeed(value)
+      if (next === seed) return seed
+      seed = next
+      buildLayout()
+      render()
+      return seed
+    },
+    getSeed: () => seed,
     // Tune the grass blades live. Settings left out go back to their DEFAULT_BLADES value.
     setBlades(settings) {
-      const { width, fullness, tipTaper, curl, brightness } = { ...DEFAULT_BLADES, ...settings }
+      const { width, fullness, tipTaper, curl, brightness } = normaliseBlades(settings)
       bladeUniforms.uBladeWidth.value = width
       bladeUniforms.uBladeFullness.value = fullness
       bladeUniforms.uTipTaper.value = tipTaper

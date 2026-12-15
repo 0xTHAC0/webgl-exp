@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { PHASES } from '../meadow/createMeadow'
+import { PHASES } from '../meadow/settings.js'
 
 const LOCK_HINT_KEY = 'meadow-lock-hint'
 

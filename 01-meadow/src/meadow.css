@@ -334,9 +334,80 @@ body:has(.meadow.framed) {
   cursor: pointer;
 }
 
+/* Named starting points, above the sliders. */
+.tuning-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.tuning-preset {
+  padding: 5px 6px;
+  color: inherit;
+  font: inherit;
+  background: #ffffff14;
+  border: 1px solid #ffffff1f;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.tuning-preset[aria-pressed='true'] {
+  color: #18300f;
+  background: #b8df7a;
+  border-color: transparent;
+}
+
+/* Which meadow to grow. */
+.tuning-seed {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px;
+  align-items: center;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #ffffff1f;
+}
+
+.tuning-seed label {
+  opacity: 0.75;
+}
+
+.tuning-seed input {
+  min-width: 0;
+  padding: 5px 7px;
+  color: inherit;
+  font: inherit;
+  background: #ffffff14;
+  border: 1px solid #ffffff1f;
+  border-radius: 7px;
+}
+
+.tuning-seed-go,
+.tuning-seed-shuffle,
+.tuning-share {
+  padding: 5px 6px;
+  color: inherit;
+  font: inherit;
+  background: #ffffff14;
+  border: 1px solid #ffffff1f;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.tuning-share {
+  width: 100%;
+  margin-top: 8px;
+}
+
 .article-link:focus-visible,
 .tuning-toggle:focus-visible,
-.tuning-reset:focus-visible {
+.tuning-reset:focus-visible,
+.tuning-preset:focus-visible,
+.tuning-seed input:focus-visible,
+.tuning-seed-go:focus-visible,
+.tuning-seed-shuffle:focus-visible,
+.tuning-share:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
