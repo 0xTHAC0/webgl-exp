@@ -5,6 +5,7 @@ Each numbered directory is an independent, runnable WebGL experiment.
 | Directory | Experiment | Run |
 | --- | --- | --- |
 | `01-meadow` | Interactive meadow | `cd 01-meadow && npm install && npm run dev` |
+| `03-rock-pool` | Interactive rock pool | `cd 03-rock-pool && npm ci && npm run dev` |
 
 Add later experiments as `02-<name>/`, `03-<name>/`, and so on. Keep each experiment's package manifest, source, documentation, and generated output isolated in its own directory.
 
